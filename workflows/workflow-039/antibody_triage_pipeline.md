@@ -401,7 +401,167 @@ Taken from workflow-037 and -038, which are the current house style:
    remaining bounds are not calibrated for VHH. Nanobody rows are flagged
    `thresholds_not_calibrated` rather than silently compared.
 
+## Defect classes this workflow must not repeat
+
+Numbered so `tests/fixtures.json` can `pin` a case to the class it exists for. Every one of
+these is drawn from something that actually happened in this repo, or from a risk this
+workflow carries that no other workflow here does. The test suite in `tests/` is derived
+from this list, and `tests/README.md` is where it is enforced.
+
+**§D1. An exit code sees nothing.** Every node here can exit 0 having written a number that
+is wrong. 029 shipped this twice: a chain-order bug put every design at iPTM ~0.2
+(`d5ba7487`), and a receptor trim moved the PAE floor out of reach so two runs scored 2/16
+then 0/16 (`8e4772a7`). Neither moved an exit code; both looked like "the designs are bad."
+Nothing in 039 is better protected — a wrong exposure reference produces flags that look
+entirely ordinary.
+
+**§D2. A reimplemented metric needs a calibration control, not a unit test.** TAP is a
+paper, not a package, so node 03 is a reimplementation. A unit test can only show that the
+code computes what we wrote down; it cannot show that what we wrote down is TAP. The
+published CST mean (123.30 ± 16.60 PSH over 137 models) is the only external handle on that
+question. See [the calibration problem](#the-calibration-problem).
+
+**§D3. Don't re-derive an upstream fact.** Chain identity, residue numbering, CDR
+boundaries and clone identity are each decided once and must be read, not recomputed.
+`CLAUDE.md` names this as the recurring defect class in this repo. Where a fallback is
+unavoidable, the node records which path it took.
+
+**§D4. A check that passes for the wrong reason is worse than no check**, because it is
+also evidence. 037 shipped four of them. This is why Gate A requires every check to be
+shown failing under a corruption.
+
+**§D5. A guard that cannot be shown refusing is not a guard.** These nodes call `fail()` on
+46 distinct paths and **not one of them is asserted end to end today**. A refusal test needs
+its counter-case too: a guard that refuses everything passes every refusal test.
+
+**§D6. A metric that admits a degenerate input may reject, but never admit.** 040 measured
+115 alanines scoring 95.81 on `plddt_binder`, past its 80.0 threshold and above the real
+design. Any 039 metric that cannot tell a poly-alanine construct from an antibody is
+reported and does not gate.
+
+**§D7. A port the code writes and does not declare is silent data loss on Silva.** Silva
+copies the declaration, not the directory, and matches an inputs entry by **basename**. 038
+lost a whole alignment directory to `msa/*.a3m` this way and the run went green; 040's node
+02 wrote two undeclared file families and `silva validate` reported "6 job(s) ok".
+
+**§D8. A threshold whose provenance is not recorded is a number nobody can re-derive.**
+Every bound in node 03 comes from Table 2 of one paper and must say so where it is used, not
+only in the README.
+
+**§D9. Documentation is part of the change, in the same commit** (`CLAUDE.md`). A README
+describing the old behaviour is a bug, not a follow-up.
+
+**§D10. Two names for one quantity.** `developability.csv` writes `flag_psh`, `flag_ppc`,
+`flag_pnc`; `flags.csv`, node 06 and node 07 all write and read
+`flag_psh_cdr_vicinity` and friends. Both files are internally consistent, nothing is
+silently empty, and nothing reads the short names at all — which is the problem: a reader
+comparing the two files has no way to know they are the same five flags.
+
+**§D11. A measurement taken through the code's own parser shares the code's own bugs**, and
+agrees with it for the wrong reason. The suite's probes parse their inputs by hand, with no
+biotite, no Biopython and no ANARCI, for the same reason 038's `probe_entry.py` does.
+
+**§D12. A per-clone failure must not become a silent omission.** Panels are the unit of
+work here, and one unnumberable sequence must leave a recorded failed row rather than a
+shorter table.
+
+**§D13. When a test fails, suspect the harness first.** 038 found two defects in its own
+suite — non-deterministic fixtures seeded from `hash()` of a `str`, and a judge that skipped
+itself — and both had passed for a while. A suite is code and gets the same scrutiny.
+
+**§D14. A fixture earns its place by measurement, never by reputation.** Every entry in
+`fixtures.json` carries an `evidence` string recording what was measured and by what. Never
+a recollection, never a citation standing in for a measurement.
+
 ## Verification plan
+
+The acceptance criteria are [`tests/README.md`](tests/README.md) and
+[`tests/fixtures.json`](tests/fixtures.json) beside it. This section is what they are
+derived from, and the defect classes above are what *they* are derived from. There are two
+gates and they answer different questions: Gate A asks whether the pipeline does what the
+code says, and a machine decides it on every run; Gate B asks whether what the code says is
+*right*, and only a measurement against something external can decide it.
+
+Both must pass before this workflow merges as a **gate**. Failing Gate B and passing Gate A
+is a coherent outcome — it means 039 merges as a **reporter**, with the red/amber bands
+removed and the metrics shown as numbers rather than verdicts. That is a worse product and
+an honest one. Shipping the bands on an uncalibrated metric is neither.
+
+### Gate A — the suite, in the image
+
+Mechanical, enforced by `tests/check_fixtures.py`, printed at the end of every run, and
+behind its exit code:
+
+1. **Zero `FAIL`.** Known gaps carry `"status": "open"`, report as `GAP`, and do not fail.
+2. **Every `GAP` is listed under "Known gaps"** in `tests/README.md`, with what it is and
+   why it is not fixed. An unlisted gap is a fail.
+3. **Every check demonstrated non-vacuous, mechanically, every run** — the checker corrupts
+   the tree it just judged and requires each passing check to fail under at least one
+   corruption. A check no corruption breaks is `VACUOUS` and fails the gate (§D4).
+4. **Docs updated in the same commit** as the behaviour they describe (§D9).
+
+A run on the host interpreter rather than in the image is a dry run and says so. The image
+is the gate because the metrics depend on biotite's SASA, and a different biotite is a
+different number.
+
+### Gate B — the correctness gates, in increasing strength
+
+Pre-registered here, before any of them has been run. Each gets its measured outcome
+appended **in bold** underneath when it is; nothing here is deleted or reworded if the
+answer is unwelcome, because the point of pre-registering is to make that impossible.
+
+1. **`H1` — the one externally fixed number.** `compute_peptide_content` on promb's
+   documented VH returns `0.7142857142857143` exactly. This is the only number in the whole
+   workflow with a published expected value, and it is the only thing that can tell a
+   correctly baked humanness database from a silently empty one.
+
+2. **`H2`/`H3` — numbering, and the guards shown refusing.** Known VH/VL pairs get the chain
+   types and IMGT CDR boundaries their literature entries state. A truncated Fv, a full IgG,
+   an scFv and a nanobody presented with a light chain are each refused *naming the reason*,
+   and at least two legitimate panels are still accepted, so no guard can pass by refusing
+   everything (§D5).
+
+3. **`M1` — the modeller bake.** CDR-H3 RMSD against solved structures lands near
+   ImmuneBuilder's published 2.81 Å mean. This catches a broken weights bake or a wrong
+   numbering handoff. It is **not** a validation of their model, and a pass here says nothing
+   about whether any particular CDR-H3 is right.
+
+4. **`D1` — the calibration control. The strongest gate here, and the one most likely to
+   fail.** CDR-vicinity PSH over a panel of clinical-stage antibodies, compared against the
+   published CST mean of **123.30 ± 16.60** (137 models). Node 03 already computes this
+   offset and warns past 3 SD; this turns the warning into a recorded verdict. A large offset
+   means the exposure reference is wrong — we normalise whole-residue relative ASA against
+   Tien et al., TAP normalises side-chain relative ASA against Yang, Zhu and Blundell — and
+   the thresholds then do not transfer. **If this gate is not met, the bands come out and 039
+   merges as a reporter** (§D2). The verdict `NOT INTERPRETABLE` is available and expected on
+   a first attempt: the bundled panel has two clones, and two antibodies cannot estimate a
+   mean against that distribution. That is a verdict on the control, not on node 03.
+
+5. **`D2`/`D3` — separation, and the degenerate negatives.** A clinical-stage therapeutic and
+   a deliberately liability-loaded variant of it must separate on flag *direction*. Separately
+   and more importantly: poly-alanine, poly-glutamate and scrambled-CDR constructs must come
+   out green on **no** metric. Any metric that cannot tell those from an antibody is recorded
+   as measured-but-not-gating, the way 040 had to do with `plddt_binder` (§D6). This is the
+   one gate that can falsify the triage rather than the plumbing.
+
+6. **`D4` — flag-direction agreement with the TAP web server.** On antibodies with published
+   server output: green-versus-red disagreement is a bug in our reimplementation.
+   Amber-band disagreement is **expected** and gets documented rather than fixed, because the
+   amber bands are where a small calibration offset shows up first and where it matters least.
+
+7. **`R1` — failure isolation.** One unnumberable sequence in a panel: the run completes, that
+   clone carries a recorded failed row with its reason, and every declared output is still
+   written (§D12).
+
+**The judge must itself be shown refusing.** `tests/falsify_controls.sh` mutates one measured
+number at a time and requires a `NOT MET` each time. 040 ran six mutations, got six refusals,
+and that pass found two defects in the judge (§D13).
+
+### Where this stands
+
+**Nothing in Gate B has been run.** Gate A has no suite to run yet; `tests/README.md` and
+`tests/fixtures.json` are a plan, and every expectation in them carries `"status": "open"`
+until the harness that enforces it exists.
 
 **Done:** every script byte-compiles, and `tests/test_logic.py` covers the dependency-free
 logic — CDR/anchor derivation from the border tables, liability motif scanning (including the
@@ -410,34 +570,43 @@ charge table, PSH/PPC/PNC summation on a hand-built synthetic geometry with a kn
 salt-bridge detection, flag boundary conditions at every Table 2 threshold, and panel ranking
 order. Run with `python3 tests/test_logic.py`.
 
-**Outstanding — nothing below has been run:**
+Those 95 checks are necessary and they are **not a gate**, for a reason worth stating plainly:
+they build residues in memory and call node 03's own functions on them, so they share every
+assumption with the code under test (§D11). Not one of them would notice a wrong file format,
+a mis-staged input, or a model whose residues were renumbered on the way in. Moving them under
+the suite and giving the suite probes that parse their inputs by hand is what makes the
+difference between a unit test and a gate.
 
-1. **Image builds.** `docker build` completes; the four bake steps print their ready messages,
+**Outstanding — nothing below has been run.** Each item names the Gate B control that
+enforces it, so the two lists cannot drift apart; items with no control are Gate A's work or
+are prerequisites for the image.
+
+1. **Image builds.** *(prerequisite)* `docker build` completes; the four bake steps print their ready messages,
    including the ANARCI numbering smoke test.
-2. **Versions pinned.** `pip list` shows ImmuneBuilder 1.2, ablang2 0.2.1, promb 1.0.2;
+2. **Versions pinned.** *(prerequisite)* `pip list` shows ImmuneBuilder 1.2, ablang2 0.2.1, promb 1.0.2;
    `conda list` shows anarci, openmm, pdbfixer. Record resolved versions in the README.
-3. **Node 04 against a published value.** `compute_peptide_content` on promb's documented VH
+3. **Node 04 against a published value.** *(`H1`)* `compute_peptide_content` on promb's documented VH
    returns 0.7142857142857143. The only check with an externally fixed expected number.
-4. **Node 02 against the published benchmark.** Model antibodies with solved structures and
+4. **Node 02 against the published benchmark.** *(`M1`)* Model antibodies with solved structures and
    confirm CDR-H3 RMSD lands near upstream's reported 2.81 Å average. Catches a broken weights
    bake rather than validating their model.
-5. **Node 01 numbering sanity.** Known VH/VL pairs get the expected chain types and CDR
+5. **Node 01 numbering sanity.** *(`H2`, `H3`)* Known VH/VL pairs get the expected chain types and CDR
    boundaries under IMGT; a truncated sequence and a full IgG are both rejected with a reason.
-6. **Node 03 against the CST distribution.** Run the bundled panel and compare CDR-vicinity PSH
+6. **Node 03 against the CST distribution.** *(`D1`)* Run the bundled panel and compare CDR-vicinity PSH
    against the published CST mean of 123.30 ± 16.60. A mean far outside that range means the
    exposure reference or the normalization is wrong, not that the antibodies are unusual.
-7. **Node 03 flag agreement.** Pick antibodies with published TAP web-server output and compare
+7. **Node 03 flag agreement.** *(`D4`)* Pick antibodies with published TAP web-server output and compare
    **flag direction**, not values. Amber-band disagreement is expected and must be documented;
    green-vs-red disagreement is a bug.
-8. **Liability scan against hand annotation.** A sequence with a planted N-glycosylation sequon,
+8. **Liability scan against hand annotation.** *(Gate A, `fixtures` section)* A sequence with a planted N-glycosylation sequon,
    an NG and a free cysteine is flagged for exactly those and nothing else. (Covered
    synthetically in the unit tests; still worth doing against a real sequence.)
-9. **Node 05 re-screening actually screens.** Construct a case where the top proposal introduces
+9. **Node 05 re-screening actually screens.** *(Gate A, `downstream` section)* Construct a case where the top proposal introduces
    an NG motif and confirm it is dropped with a recorded reason. (Unit-tested synthetically.)
-10. **Panel-scale run.** A few hundred clones end to end on CPU; record wall clock per node to
+10. **Panel-scale run.** *(`R1` covers the failure half; the timing claim is its own measurement)* A few hundred clones end to end on CPU; record wall clock per node to
     substantiate the cost claim in the README. The claim must be deleted or corrected if the
     measurement disagrees.
-11. **Failure isolation.** Inject one unnumberable sequence into a panel and confirm the run
+11. **Failure isolation.** *(`R1`)* Inject one unnumberable sequence into a panel and confirm the run
     completes with that clone marked failed.
 
 ## Scientific caveats this workflow must not paper over

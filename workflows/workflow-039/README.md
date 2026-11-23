@@ -15,12 +15,21 @@ tags: [antibody-engineering, developability, antibody-numbering, structure-predi
 
 # Workflow 039: Antibody Developability Triage
 
-> **Status: implemented, never executed.** All seven nodes are written and their
-> dependency-free logic is unit-tested (`python3 tests/test_logic.py`, 95 checks), but the image
-> has not been built and no node has been run against the real tools — so no number in this
-> workflow has been produced by running it. See
-> [antibody_triage_pipeline.md](antibody_triage_pipeline.md) for the design rationale, the open
-> items and the verification plan that is still outstanding.
+> **Status: implemented, never executed. Does not meet its own merge gate.** All seven nodes
+> are written and their dependency-free logic is unit-tested (`python3 tests/test_logic.py`,
+> 95 checks), but the image has not been built and no node has been run against the real
+> tools — so no number in this workflow has been produced by running it.
+>
+> The acceptance criteria now exist in writing: [tests/README.md](tests/README.md) holds the
+> merge gate and [tests/fixtures.json](tests/fixtures.json) holds 47 cases naming 41 checks,
+> **none of which is implemented yet**. Gate A (the suite, in the image) and Gate B (the
+> controls that can falsify the triage) are both unmet. See
+> [antibody_triage_pipeline.md](antibody_triage_pipeline.md) for the design rationale, the
+> defect classes the suite is derived from, and the pre-registered controls.
+>
+> Two defects are already known, both found by reading rather than running: node 02 writes an
+> `outputs/models` directory it does not declare, and the five developability flags are
+> written under two different sets of names. Neither moves an exit code.
 
 This workflow answers the question a discovery team with a panel in hand actually asks: **which
 of these clones do we express?** It takes a few hundred antibody sequences and returns a ranked
@@ -416,20 +425,29 @@ docker run --rm -v /tmp/wf039/inputs:/workspace/inputs -v /tmp/wf039/outputs:/wo
 
 Drop `--dry-run` to model for real. Nodes 02 and 05 both support it.
 
-### Unit tests
+### Tests, and the merge gate
 
-The dependency-free logic — CDR and anchor derivation, liability motif scanning, the
-hydrophobicity normalization, the TAP pair sums on hand-built geometry, salt-bridge detection,
-every Table 2 flag boundary, the mutation re-screen rules and the ranking order — is covered by
-tests that need nothing installed:
+The suite and the criteria it enforces are in **[tests/README.md](tests/README.md)**. Read that
+before trusting any number this workflow produces, because at the moment it says the workflow
+does not meet its own gate.
+
+What runs today is the dependency-free logic — CDR and anchor derivation, liability motif
+scanning, the hydrophobicity normalization, the TAP pair sums on hand-built geometry,
+salt-bridge detection, every Table 2 flag boundary, the mutation re-screen rules and the
+ranking order:
 
 ```bash
 python3 workflows/workflow-039/tests/test_logic.py
 ```
 
 95 checks, no third-party imports. They catch the arithmetic and the boundary conditions, which
-is where a reimplementation of someone else's published metric goes wrong quietly. They are not
-a substitute for running the pipeline.
+is where a reimplementation of someone else's published metric goes wrong quietly.
+
+They are **not a gate**, and the reason is worth being direct about: they build residues in
+memory and call the nodes' own functions on them, so they share every assumption with the code
+they test. None of them would notice a wrong file format, a mis-staged input, or a model whose
+residues were renumbered on the way in. Gate A needs the nodes run in the image over a tree on
+disk, judged by probes that parse their inputs by hand — and none of that exists yet.
 
 ### Running on Silva
 

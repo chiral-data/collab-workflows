@@ -1,0 +1,6 @@
+# Harness working trees. Each run leaves a full tree per case -- inputs, outputs, logs and
+# exit codes -- which is what makes check_fixtures.py re-runnable over a finished run. None
+# of it belongs in git.
+.fixture-run/
+fixture-runs/
+__pycache__/
