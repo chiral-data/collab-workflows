@@ -510,8 +510,7 @@
           "check": "liability_total_is_the_recount_not_the_claim"
         },
         {
-          "check": "the_recount_disagreement_is_reported",
-          "status": "open"
+          "check": "the_recount_disagreement_is_reported"
         }
       ]
     },
@@ -538,8 +537,7 @@
           "check": "explicit_flag_counts_decide_the_rank"
         },
         {
-          "check": "the_colour_disagreement_is_reported",
-          "status": "open"
+          "check": "the_colour_disagreement_is_reported"
         }
       ]
     },

@@ -559,9 +559,50 @@ and that pass found two defects in the judge (§D13).
 
 ### Where this stands
 
-**Nothing in Gate B has been run.** Gate A has no suite to run yet; `tests/README.md` and
-`tests/fixtures.json` are a plan, and every expectation in them carries `"status": "open"`
-until the harness that enforces it exists.
+**Nothing in Gate B has been run.** That is unchanged and it is the honest headline.
+
+**Gate A now has a suite, and it runs — over two of the seven nodes.** An AST pass over all
+seven found that nodes 06 and 07 import nothing third-party, not at module level and not
+lazily, where the other five hide `anarci`, `ImmuneBuilder`, `Bio`, `biotite`, `promb` and
+`ablang2`. So the harness drives those two on the host, over hand-built panels, judged from
+the tree they leave on disk: **15 cases, 69 checks, zero failures, zero gaps, and 24 of 24
+passing checks broken on purpose by one of 28 corruptions with nothing `VACUOUS`.** 25 of
+the 63 expectations in `fixtures.json` are now enforced rather than open.
+
+That is not Gate A and the judge says so on every run, in those words. Nodes 01-05 have
+never run anywhere, so a green run here is a statement about a join and a report, not about
+a measurement. What it does settle is the part of the workflow a reader actually sees.
+
+**Running it found four defects that reading had not**, which is the argument for the whole
+exercise:
+
+- Nodes 03 and 07 declared `models/*.pdb` as an input. Silva matches an inputs entry by
+  **basename**, so a subdirectory glob stages nothing at all, and both nodes would have
+  started with no `models/` directory on every real run. 038 lost a whole alignment
+  directory to that exact declaration and the run went green. The fix is the bare directory
+  name on both sides, and the suite now catches the class mechanically rather than by eye:
+  `run_fixtures.py` stages by resolving each declared name, so a declaration that matches
+  nothing is reported as `unstaged` instead of becoming an empty directory.
+- Node 07's empty-viewer warning required the models glob to be **non-empty before
+  warning**, so it could only fire in the harmless case — models present, none shortlisted —
+  and stayed silent in the one that mattered, a models directory that never arrived. There
+  are four causes of an empty viewer and they are not the same thing; there are now four
+  states with four notes, exercised by four runs that differ only in what was staged.
+- Node 06 preferred its own recount of `n_liabilities` over node 01's figure and said
+  nothing. That is this repo's standing defect class verbatim — a node recomputing something
+  an earlier node already decided (§D3).
+- `flags.csv` describes a clone twice, as five colour columns and as an `n_red`/`n_amber`
+  pair, and node 06 prefers the pair. The two can contradict each other, and the fixture
+  that sets them in contradiction measured the consequence: **a clone whose
+  `flag_psh_cdr_vicinity` reads `red` ranks first of eight**, because its `n_red` reads zero
+  and it has the panel's highest humanness. Pre-registered before the run, confirmed by it.
+  Both disagreements now emit a `WARNING` naming the clone and both figures.
+
+A fifth finding was mine rather than the code's, and is recorded in `tests/README.md`
+because a check that fails for the wrong reason is worth little more than one that passes
+for the wrong reason (§D4): the caveat check first looked for node 06's wording from
+`panel_summary.json`, which the report renders further down the page, and reported a defect
+where the report's own "How to read this report" block was already correct.
 
 **Done:** every script byte-compiles, and `tests/unit_checks.py` covers the dependency-free
 logic — CDR/anchor derivation from the border tables, liability motif scanning (including the
@@ -586,6 +627,16 @@ are prerequisites for the image.
    including the ANARCI numbering smoke test.
 2. **Versions pinned.** *(prerequisite)* `pip list` shows ImmuneBuilder 1.2, ablang2 0.2.1, promb 1.0.2;
    `conda list` shows anarci, openmm, pdbfixer. Record resolved versions in the README.
+
+   **Not reached, and the reason is recorded rather than assumed.** The build was to run on
+   the GPU box — needed there for Docker, not CUDA, since 039 is CPU-only — and that
+   machine's docker root is at 97% (17 G free of 455 G) with 104.6 GB of images reported
+   100% reclaimable. A failed 10-15 GB build could fill `/`, and pruning another workflow's
+   images is not this round's call to make. Locally, `docker` resolves to a Windows interop
+   shim that exists and does not work, which the harness now **probes** rather than
+   inferring from `PATH`: a runner that read `PATH` would have announced a capability it
+   does not have, which is the same error as declaring a blocker unprobed, in the opposite
+   direction.
 3. **Node 04 against a published value.** *(`H1`)* `compute_peptide_content` on promb's documented VH
    returns 0.7142857142857143. The only check with an externally fixed expected number.
 4. **Node 02 against the published benchmark.** *(`M1`)* Model antibodies with solved structures and
@@ -604,11 +655,27 @@ are prerequisites for the image.
    synthetically in the unit tests; still worth doing against a real sequence.)
 9. **Node 05 re-screening actually screens.** *(Gate A, `downstream` section)* Construct a case where the top proposal introduces
    an NG motif and confirm it is dropped with a recorded reason. (Unit-tested synthetically.)
+
+   **Half closed, from the other end.** Node 05 still needs the image, so its own screening
+   is unrun. But node 06's consumption of its output is now measured end to end: only
+   `verdict=kept` rows count toward `n_proposals`, over clones carrying both kept and
+   dropped proposals, and the corruption that inflates the count by one is caught
+   (`proposals_counted_only_when_kept`). A node that counted every row would have inflated
+   every clone, and nothing else in the suite would have noticed.
 10. **Panel-scale run.** *(`R1` covers the failure half; the timing claim is its own measurement)* A few hundred clones end to end on CPU; record wall clock per node to
     substantiate the cost claim in the README. The claim must be deleted or corrected if the
     measurement disagrees.
 11. **Failure isolation.** *(`R1`)* Inject one unnumberable sequence into a panel and confirm the run
     completes with that clone marked failed.
+
+    **Partly measured, at the join rather than at the source.** Injecting an unnumberable
+    sequence needs node 01 and therefore the image. What is measured is what happens to such
+    a clone once it reaches node 06: it keeps its row, loses its rank, sorts last of eight,
+    carries the reason string from whichever stage failed, and is excluded from the panel's
+    humanness mean — and the corruption that moves it to the top with a rank is caught
+    (`unscorable_clones_sort_last`). The failed clone is given a humanness score far from
+    the rest on purpose, so a summary that averaged every row rather than the scorable ones
+    moves detectably.
 
 ## Scientific caveats this workflow must not paper over
 

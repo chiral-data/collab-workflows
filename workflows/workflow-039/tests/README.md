@@ -84,7 +84,17 @@ the [1,2] normalisation, pair sums on a hand-built geometry, every Table 2 bound
 ranking order. These are the original 95 checks, moved under the suite as `unit_checks.py`,
 plus the 17 that a fix in this suite's own history added — 112 in 12 units.
 
-A Tier 1 run **is not the gate** and says so in its own banner.
+**And nodes 06 and 07 run end to end here, with no image at all.** An AST pass over all
+seven nodes found that those two import nothing third-party — not at module level and not
+lazily, where the other five hide `anarci`, `ImmuneBuilder`, `Bio`, `biotite`, `promb` and
+`ablang2`. They are also where the output is decided: node 06 turns five tables into a
+rank and node 07 is the only artifact most readers will open. So the harness drives them
+over hand-built panels on the host, which is 15 of the suite's cases and the full
+falsification pass. They read structured output rather than a model, which is what makes a
+hand-built panel exercise them exactly as a real one does — the argument 040 used to reach
+its scorer without a GPU.
+
+A Tier 1 run **is not the gate** and says so in its own banner, for both halves of it.
 
 ```sh
 python3 -I tests/audit_ports.py             # declared ports vs what the code touches
@@ -93,17 +103,30 @@ python3 -I tests/unit_checks.py             # print the table
 python3 -I tests/unit_checks.py out.json    # also write {unit: {status, detail}}
 python3 -I tests/plan.py checks             # every check name fixtures.json expects
 python3 -I tests/plan.py needs              # every case, and what it is waiting for
+
+python3 -I tests/make_metrics.py --list     # the hand-built panels, by name
+python3 -I tests/run_fixtures.py            # stage and run; judges nothing
+python3 -I tests/check_fixtures.py          # judge the tree the previous line left
+python3 -I tests/check_fixtures.py --verbose           # with the falsification detail
+python3 -I tests/check_fixtures.py --no-falsify        # the verdicts alone
 ```
+
+The second command decides nothing and the third runs nothing, so the same tree can be
+re-judged after an expectation is edited and the difference is attributable — which is the
+only way to tell a changed expectation from a changed result.
 
 ### Tier 2 — the image, `--network none`. This is Gate A.
 
 All seven nodes staged and run over real panels and over synthetic models, judged from the
-tree they leave on disk. Nodes 03, 06 and 07 are reached without the modeller the same way
-040 reached its nodes 04–05 without a GPU: they read structured output, not a predictor, so
-a hand-built model exercises them exactly as a real one does, and deterministically.
+tree they leave on disk. Nodes 06 and 07 are already covered this way on the host, as
+above; what Tier 2 adds is the five nodes that cannot run without the image, and node 03's
+geometry, which needs `make_models.py`.
 
 The image is the gate rather than a convenience. Every metric in node 03 goes through
-biotite's SASA, and a different biotite is a different number.
+biotite's SASA, and a different biotite is a different number. That argument does not
+stretch to nodes 06 and 07 — they import nothing, so what runs on the host is the code the
+image would run — but two of seven nodes passing is not a gate, and the judge says so in
+those words on every host run rather than leaving the reader to work it out.
 
 ### Tier 3 — the controls. This is Gate B.
 
@@ -135,7 +158,32 @@ measured into [`reference/gate-b-controls.md`](reference/gate-b-controls.md).
 Items 1–3 are enforced by the suite and printed at the end of every run. Items 1 and 3 also
 decide its exit code. A run that was not in the image prints `NOT THE GATE` and why.
 
-The corruptions, each the shape of a defect this workflow could actually have:
+**28 corruptions are implemented** in `check_fixtures.py`'s `CORRUPTIONS` table, covering
+the nodes that run on the host, and the most recent run falsified **24 of 24 passing
+checks with nothing `VACUOUS`**. Their order is load-bearing: `falsify()` stops at the
+first corruption that flips a check, so the precise ones come before the blunt ones and
+the deletions come last — a check credited to `delete-ranked-panel` has been shown to read
+*a* file, and nothing more. They fall into three groups:
+
+- **value-level, right file** — re-sort the panel on `clone_id`; put the failed clone first
+  with a rank; drop every non-shortlisted row; give a clone node 01's liability claim
+  instead of the recount; blank the clone whose `receptor_type` comes from the fallback;
+  inflate `n_proposals` by one; drop the carried-through columns; shift the peptide-content
+  mean by 0.05; null it; empty `clean_clones`; empty the summary's shortlist; raise
+  `n_scorable`.
+- **the report** — rewrite every red and amber as green; strip the three caveats; push one
+  below the first table; remove the per-clone CDR-H3 error; claim `structuresState: ok`
+  whatever was staged; blank the note that says which of the four states happened.
+- **the record, where the claims that live in no file are kept** — clear `unstaged`; report
+  every declared input as unstaged; record an undeclared write; force `rc` to 0; force it
+  to 1; empty every node's log.
+
+`NOT_IN_THE_TREE` is **empty**, and that is a result rather than an omission: every check
+in the host slice reads something a corruption can reach, so none of them needs the
+exemption.
+
+The Tier 2 corruptions, each the shape of a defect this workflow could actually have, and
+not yet implemented because the tree they would corrupt needs the image:
 
 | corruption | must break |
 |---|---|
@@ -194,8 +242,12 @@ Four files, and the split is the design:
 | `probe_model.py` | measures a PDB off the fixed columns, with its own distance arithmetic. **Built** |
 | `audit_ports.py` | every node's declared ports against the paths its code touches, plus 038's basename trap. Ported from 040. **Built, and clean** |
 | `audit_coverage.py` | every column of `developability.csv`, `flags.csv` and `ranked_panel.csv` that no check and no fixture names. Ported from 040. **Built; 42 columns still to justify** |
-| `run_fixtures.sh` | does the work and decides nothing. Stages a tree per case, runs each node, leaves its inputs, outputs, log and exit code on disk |
-| `check_fixtures.py` | reads that tree and judges it. Re-runnable over a finished run without paying for the run again |
+| `make_metrics.py` | hand-built panels for nodes 06 and 07 whose correct answer is a literal column of a table, not the output of a sort. **Built; 5 cases** |
+| `run_fixtures.py` | does the work and decides nothing. Stages a tree per case, runs each node, and writes every exit code, log, staged port and produced artifact into `run.json`. **Built; 15 cases run on the host** |
+| `check_fixtures.py` | reads that tree and judges it. Re-runnable over a finished run without paying for the run again. **Built; 24 checks, 28 corruptions** |
+
+`run_fixtures.py` is Python and not the `run_fixtures.sh` the plan named, for one reason:
+it reads the ports out of each node's own `job.toml`, and that is the rule below.
 
 Running and judging are separate files for the reason 037 recorded: a runner that also judged
 could only report pass or fail, and when a case failed there was nothing left to look at.
@@ -204,9 +256,22 @@ Output globs are read **out of each node's own `job.toml`** rather than restated
 harness carrying its own copy of the port list would keep passing after `job.toml` changed,
 which is the shape of defect this suite exists to catch (§D7).
 
-Every node runs in the image with `--network none`. Each node's exit code goes to
-`<tag>.rc` and its output to `<tag>.log`, both read by the checker — which is what lets it
-tell *this node produced nothing* from *this node was never reached*.
+**Staging emulates Silva, deliberately.** Silva gives a node the inputs it *declares*,
+matched by basename, and copies the outputs it *declares* — not whatever the code happens
+to read or write. So the runner resolves each declared input name against a pool of the
+generator's files plus the declared outputs of the nodes before it, records a name that
+resolves to nothing as `unstaged`, and **runs the node anyway**, which is exactly what
+Silva would do. Two of the suite's checks then fall out of the staging rather than being
+asserted on top of it: `every_declared_input_was_staged` and `no_undeclared_output`. This
+is the mechanism that would have caught `models/*.pdb` on the day it was written.
+
+A case that *means* to leave an input unstaged pre-registers it in the recipe, so the judge
+reads which absences were deliberate instead of deciding for itself — and an absence that
+turns out to stage after all fails too, because the case then no longer tests what it says.
+
+Every node's exit code, stdout and stderr go into `run.json` beside the tree, which is what
+lets the judge tell *this node produced nothing* from *this node was never reached*. In the
+image each node additionally runs with `--network none`.
 
 **The probes share no parser with the nodes.** `probe_panel.py` parses the panel CSV and
 FASTA by hand; `probe_model.py` parses `ATOM` records off the fixed columns by hand. No
@@ -262,10 +327,10 @@ exist yet, so an entry that cannot run says so rather than silently passing.
 | `unit` | 12 | host | 12 of 13 checks; `unit_judge_is_never_skipped` waits on the judge |
 | `fixtures` | 7 | image | none |
 | `rejections` | 11 | image | none |
-| `downstream` | 10 | image, 1 host | none |
+| `downstream` | 20 | 14 host, 6 image | **all 14 host cases run and pass** |
 | `controls` | 9 | control | none |
 
-49 cases naming 43 distinct checks, **13 implemented**. Read these off the file rather than
+59 cases naming 67 distinct checks, **37 implemented**. Read these off the file rather than
 trusting the table — 040's had drifted by three while the suite grew, which is the ordinary
 fate of a count kept by hand:
 
@@ -278,16 +343,17 @@ print({k: len(v) for k, v in d.items() if isinstance(v, list) and not k.startswi
 
 | | |
 |---|---|
-| cases | 49 named, **12 runnable** (the `unit` section) |
-| checks | 43 named, **13 implemented**, 12 passing and 1 a recorded gap |
-| expectations | 44 still `"status": "open"`, **1 enforced** — the first one a fix closed |
+| cases | 59 named, **26 runnable** — the 12 `unit` cases and the 14 host `downstream` ones |
+| checks | 67 named, **37 implemented**, 36 passing and 1 a recorded gap |
+| expectations | 38 still `"status": "open"`, **25 enforced** |
 | `unit` section | **112 checks in 12 units, 112 pass, 1 unit a gap**, measured on the host |
-| falsification | not built |
-| Gate A on the host | **not met** — nothing stages a tree yet |
-| Gate A in the image | **not met** — and the image has never been built |
+| `downstream`, host | **15 runs, 69 pass, 0 FAIL, 0 gap** across nodes 06 and 07 |
+| falsification | **24 of 24 passing checks falsified, 0 `VACUOUS`, `NOT_IN_THE_TREE` empty** |
+| Gate A on the host | **mechanically met for the host slice** — zero FAIL, every gap written down, every implemented check invoked, every passing check falsified |
+| Gate A in the image | **not met** — the image has never been built, and five of seven nodes have never run |
 | Gate B | **not met** — no control has been run; 5 of 9 are blocked on reference data |
 
-Four things have actually been measured:
+What has actually been measured:
 
 - `audit_ports.py` reported three port problems, which were one defect and are now fixed; it
   reports clean. The finding in *Why this exists*.
@@ -301,20 +367,49 @@ Four things have actually been measured:
 - `probe_panel.py` on the bundled panel: 2 clones, VH 121aa both, VL 107aa and 112aa, exactly
   2 cysteines per chain so the parity is even on all four, zero N-X-S/T sequons anywhere, and
   no length changed by cleaning. That is the `evidence` string on the `bundled-paired-panel`
-  case, and it is the first entry in this suite to have one.
+  case, and it was the first entry in this suite to have one.
+- **Nodes 06 and 07, end to end, 15 times.** The hand-written rank order in
+  `make_metrics.py`'s `PANEL` table and node 06's output agree clone for clone in all three
+  flag modes. Every adjacent pair in that table differs at exactly one tier of the ranking
+  policy while being equal at every earlier tier, so each tier is pinned by a single pair
+  and dropping any tier provably inverts that pair — the panel is non-vacuous against each
+  tier separately, by construction, and when a pair does invert the judge names the tier to
+  look at rather than printing two lists.
+- **Three defects, found by running it.** Node 06 preferred its own liability recount over
+  node 01's figure in silence; `flags.csv` could contradict itself and the explicit count
+  won in silence, putting a clone whose flag column reads `red` at the top of the shortlist;
+  and node 07's `ok` model state was indistinguishable, to a check, from a state carrying no
+  note. The first two were fixed in node 06 with the fixtures that found them; the third was
+  a defect in the check and is recorded as one below.
+- **A fourth finding that was mine, not the code's.** `report_carries_the_caveats` first
+  looked for `"TAP-style risk indicators"` — node 06's wording in `panel_summary.json`,
+  which the report renders further down the page — and reported a defect where the report
+  was correct: its own "How to read this report" block makes every one of those claims above
+  the table, in its own words. A check that fails for the wrong reason is worth little more
+  than one that passes for the wrong reason (§D4), so the phrases it matches are now the
+  report's and the summary's caveat is checked separately, for presence anywhere.
 
 ## Known gaps
 
 Expectations marked `"status": "open"` in `fixtures.json` report as `GAP` and do not fail the
 run. They are real, reproduced, and not yet fixed.
 
-**44 of the 45 expectations are open, because the harness that would run them does not exist.**
-That is close to the honest state of a suite at its spec commit, and it is not a gap in the
-usual sense — it is the plan. The exception is the one expectation a fix has closed:
-`unit_missing_models_is_diagnosed` carries no `status`, so the suite enforces it and a
-regression shows up as `FAIL` rather than as silence. That is the mechanism working, and the
-count is here so the ratio has to move. The gaps worth naming
-separately are the ones that will still be open after the harness exists:
+**38 of the 63 expectations are open; 25 are enforced.** The open ones are almost all
+waiting on the image or on reference data, not on a decision. The ratio moved from 1
+enforced to 25 in this round, and it is recorded here so it has to keep moving.
+
+Closed in this round, with the fixture that now enforces each:
+
+| was a gap | closed by | enforced by |
+|---|---|---|
+| nodes 03 and 07 declared `models/*.pdb`, which Silva matches by basename and stages as nothing | the bare `models` declaration on both sides | `every_declared_input_was_staged`, over every case in the run |
+| node 07's empty-viewer warning could only fire in the harmless case | `classify_models`, four states with four notes | `report_states_which_model_state`, over four runs that differ only in what was staged |
+| node 06 preferred its own liability recount over node 01's figure, silently | a `WARNING` naming the clone and both numbers | `the_recount_disagreement_is_reported` |
+| `flags.csv` could contradict itself and the explicit count won, silently, putting a clone whose flag column reads `red` at the top of the shortlist | a `WARNING` naming the clone, the count and every colour column | `the_colour_disagreement_is_reported` |
+| the ranking policy was asserted only against node 06's own sort key | a hand-written panel where each tier is pinned by exactly one adjacent pair | `rank_order_matches_policy`, in three flag modes |
+
+Still open, and worth naming separately — these are the ones that will still be open after
+the image exists:
 
 - **Five of the nine Gate B controls are blocked on reference data this repo does not have.**
   `H2` needs antibodies with per-residue published IMGT boundaries. `M1` needs solved Fv
@@ -326,10 +421,10 @@ separately are the ones that will still be open after the harness exists:
 - **The image has never been built.** Design doc open item 1: whether bioconda's `anarci`
   resolves alongside `openmm` and `pdbfixer` at python 3.11 is untested, and it is the first
   thing that can stop Tier 2 existing at all.
-- **42 output columns are named by no check and no fixture.** `audit_coverage.py` lists them
-  and exits non-zero. That is the honest reading of a suite with 30 of its 42 checks
-  unimplemented, and the count is recorded here so it has to shrink visibly rather than
-  quietly. Each one eventually gets a check or an entry in that file's `ASSERTED_INDIRECTLY`
+- **35 output columns are named by no check and no fixture**, down from 42. `audit_coverage.py`
+  lists them and exits non-zero. That is the honest reading of a suite whose five remaining
+  nodes have never run, and the count is recorded here so it has to shrink visibly rather
+  than quietly. Each one eventually gets a check or an entry in that file's `ASSERTED_INDIRECTLY`
   table saying what covers it; in 040 a column sat in this list unnoticed through a whole
   phase of work.
 - **Provenance is thin.** Node 03 records `implementation` and `calibration` blocks; node 01
@@ -337,9 +432,20 @@ separately are the ones that will still be open after the harness exists:
   these nodes take a fallback, most of them do not record that they did (§D3), and the
   fixtures pin that as a gap rather than quietly fixing it.
 
+- **`unit_judge_is_never_skipped` is still a gap**, and it is now the only one in the `unit`
+  section. 038's equivalent introspects the judge's own `CHECKS` table and asserts that the
+  check which judges a failure cannot itself be skipped — because a node that fails must
+  never be able to skip the check that judges its failure, and 038 shipped that bug and
+  turned a 16-check judgement into `0 pass, 0 fail, 16 skipped, exit 0`. 039's judge has a
+  `CHECKS` table now, so this is reachable; it is left open because the skip-conversion it
+  guards against does not exist yet either, and a guard written before the thing it guards
+  is a guard nobody has seen refuse (§D5).
+
 Marking a finding open is how a reproduced but unfixed defect gets recorded: add
 `"status": "open"` and the suite reports it without failing. Deleting the field enforces it,
-and a regression then shows up as `FAIL` rather than as silence.
+and a regression then shows up as `FAIL` rather than as silence. `check_fixtures.py` prints
+the reverse case too — an expectation still marked open that now passes is listed by name
+with an instruction to delete the field, so a gap cannot outlive the fix that closed it.
 
 ## What this suite does not establish
 
@@ -353,6 +459,11 @@ mistake available here.
 - **Passing Gate A says nothing about whether the metrics are TAP's.** Gate A compares node
   03 against a construction the suite built. Only `D1` and `D4` compare it against anything
   external, and both are blocked.
+- **The host slice covers two nodes of seven.** Nodes 06 and 07 are the ones a reader sees,
+  and they now run end to end over hand-built panels with every passing check falsified.
+  Nodes 01–05 — annotation, modelling, every developability metric, humanness and the
+  mutation scan — have never run anywhere. A green host run is a statement about a join and
+  a report, not about a measurement, and the judge prints that in those words.
 - **No antigen is considered anywhere**, so nothing here speaks to potency, specificity or
   epitope coverage. A clone can pass everything and not bind.
 - **Humanness is not immunogenicity.** No T-cell epitope prediction is performed, by design

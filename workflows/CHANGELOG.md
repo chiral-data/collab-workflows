@@ -9,10 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- workflow-039: Antibody Developability Triage — **implemented, never executed**
-  (7 nodes: 01-annotate, 02-model-fv, 03-developability, 04-humanness, 05-mutate-scan, 06-rank,
-  07-report). Every node is written and compiles; the image has not been built and no node has
-  run against the real tools, so no number in the workflow has been produced by running it.
+- workflow-039: Antibody Developability Triage — **two of seven nodes run and pass; the image
+  has never been built** (7 nodes: 01-annotate, 02-model-fv, 03-developability, 04-humanness,
+  05-mutate-scan, 06-rank, 07-report). Every node is written and compiles. Nodes 06 and 07
+  import nothing third-party, so they run end to end on the host over hand-built panels and
+  are judged from the tree they leave on disk. Nodes 01-05 need the image, the image has not
+  been built, and no developability number in the workflow has been produced by running it.
   - First workflow on `main` that treats antibodies *as antibodies*: the existing docking
     (-016, -017), structure (-012, -018, -026) and design (-013, -033, -037) workflows have no
     concept of a CDR. Answers "which of these clones do we express?" for a panel. The unmerged
@@ -60,6 +62,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     salt-bridge detection, every Table 2 boundary, the re-screen rules and the ranking order.
     Writing them found a real bug: the cysteine rule rejected any parity change, which would
     have blocked repairing an already-unpaired cysteine; it now rejects only newly odd counts.
+  - A fixture suite with a written merge gate, following the 037 -> 038 -> 040 lineage:
+    `tests/README.md` holds Gate A and Gate B, `tests/fixtures.json` holds 59 cases naming 67
+    checks, and an expectation keeps `"status": "open"` only until a fix closes it (25 of 63
+    are now enforced). `run_fixtures.py` stages and runs and judges nothing;
+    `check_fixtures.py` judges a tree on disk and runs nothing, so the same tree can be
+    re-judged after an expectation changes. 15 cases run on the host over nodes 06 and 07:
+    69 checks, zero failures, and every passing check broken on purpose by one of 28
+    corruptions (24 of 24 falsified, nothing vacuous). Staging emulates Silva by resolving
+    each DECLARED input by basename, so a declaration that matches nothing is reported rather
+    than becoming an empty directory and a green run.
+  - Running it found four defects that reading had not. Nodes 03 and 07 declared
+    `models/*.pdb`, which Silva matches by basename and therefore stages as nothing; node 07's
+    empty-viewer warning was guarded so it could only fire in the harmless case and stayed
+    silent when the models directory never arrived; node 06 preferred its own recount of
+    `n_liabilities` over node 01's figure without saying so; and `flags.csv` can contradict
+    itself between its colour columns and its `n_red`/`n_amber` pair, with the pair silently
+    winning — which puts a clone whose flag column reads `red` at the top of the shortlist.
+    Node 06 now reports both disagreements in a `WARNING` naming the clone and both figures.
   - A design recheck before implementation corrected five things from the first draft: TAP uses
     IMGT CDR definitions (not North, which is only its canonical-form clustering), Table 2's
     absolute thresholds are published (so `tap_threshold_set` defaults to `clinical`), the

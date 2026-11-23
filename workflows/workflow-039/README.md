@@ -15,21 +15,31 @@ tags: [antibody-engineering, developability, antibody-numbering, structure-predi
 
 # Workflow 039: Antibody Developability Triage
 
-> **Status: implemented, never executed. Does not meet its own merge gate.** All seven nodes
-> are written and their dependency-free logic is unit-tested (`python3 -I
-> tests/unit_checks.py`, 112 checks in 12 units), but the image has not been built and no node has been run against the real
-> tools — so no number in this workflow has been produced by running it.
+> **Status: two of seven nodes run and pass; the image has never been built. Does not meet
+> its own merge gate.** All seven nodes are written and their dependency-free logic is
+> unit-tested (`python3 -I tests/unit_checks.py`, 112 checks in 12 units). **Nodes 06 and 07
+> now also run end to end** on the host over hand-built panels — 15 runs, 69 checks, zero
+> failures, every passing check falsified — because those two import nothing third-party at
+> all. Nodes 01–05 need the image, the image has not been built, and no developability
+> number in this workflow has been produced by running it.
 >
-> The acceptance criteria now exist in writing: [tests/README.md](tests/README.md) holds the
-> merge gate and [tests/fixtures.json](tests/fixtures.json) holds 47 cases naming 41 checks,
-> **none of which is implemented yet**. Gate A (the suite, in the image) and Gate B (the
-> controls that can falsify the triage) are both unmet. See
+> The acceptance criteria are in writing and partly enforced:
+> [tests/README.md](tests/README.md) holds the merge gate and
+> [tests/fixtures.json](tests/fixtures.json) holds 59 cases naming 67 checks, **37
+> implemented, 25 expectations enforced**. Gate A is mechanically met for the host slice and
+> **not met overall**, because five of seven nodes have never run anywhere; Gate B — the
+> controls that can falsify the triage rather than the plumbing — has not been started. See
 > [antibody_triage_pipeline.md](antibody_triage_pipeline.md) for the design rationale, the
 > defect classes the suite is derived from, and the pre-registered controls.
 >
-> Two defects are already known, both found by reading rather than running: node 02 writes an
-> `outputs/models` directory it does not declare, and the five developability flags are
-> written under two different sets of names. Neither moves an exit code.
+> Five defects have been found and fixed so far, three of them by running the code rather
+> than reading it: nodes 03 and 07 declared `models/*.pdb`, which Silva matches by basename
+> and stages as nothing; node 07's empty-viewer warning could only fire in the harmless
+> case; node 06 preferred its own liability recount over node 01's figure in silence; and
+> `flags.csv` could contradict itself with the explicit count silently winning, which put a
+> clone whose flag column reads `red` at the top of the shortlist. The fifth is open: the
+> five developability flags are still written under two different sets of names, and nothing
+> reads the shorter set.
 
 This workflow answers the question a discovery team with a panel in hand actually asks: **which
 of these clones do we express?** It takes a few hundred antibody sequences and returns a ranked
@@ -234,10 +244,22 @@ every proposal as a bench hypothesis.
 **Goal:** A decision, not a pile of numbers.
 
 **Process:** Joins every per-clone metric into one table, applies the pass/warn/fail logic, and
-sorts. Marks the top `top_n` as the shortlist. Carries through any extra input columns.
+sorts. Marks the top `top_n` as the shortlist. Carries through any extra input columns. Warns
+when two upstream names for one quantity disagree.
 
 **Scientific notes:** **Nothing is filtered.** Every clone appears in the output, flags and all;
 the ranking is a sort, and a user who disagrees with the weighting can re-sort the CSV.
+
+Two columns in this join have a second name upstream, and this node prefers one of each.
+`n_liabilities` is decided by node 01 and written into `annotations.csv`; this node fills the
+same column name by recounting the rows of `liabilities.csv`. The red and amber totals are
+carried by `flags.csv` twice — five colour columns and an explicit `n_red`/`n_amber` pair — and
+the pair wins when present. Both preferences are deliberate, because the hit rows and the
+explicit counts are the more precise of each pair, and **both now emit a `WARNING` naming the
+clone and both figures when the two sources disagree.** The flag case is the one that matters:
+the colours are what a reader looks at, so a clone whose `flag_psh_cdr_vicinity` reads `red`
+can sit at the top of the shortlist if `n_red` says zero. It does, measurably, and the log now
+says so.
 
 **Outputs:** `ranked_panel.csv`, `panel_summary.json`
 
@@ -453,8 +475,24 @@ is where a reimplementation of someone else's published metric goes wrong quietl
 They are **not a gate**, and the reason is worth being direct about: they build residues in
 memory and call the nodes' own functions on them, so they share every assumption with the code
 they test. None of them would notice a wrong file format, a mis-staged input, or a model whose
-residues were renumbered on the way in. Gate A needs the nodes run in the image over a tree on
-disk, judged by probes that parse their inputs by hand — and none of that exists yet.
+residues were renumbered on the way in.
+
+What *is* judged from a tree on disk is nodes 06 and 07, which import nothing third-party and
+so need no image:
+
+```bash
+python3 -I workflows/workflow-039/tests/run_fixtures.py    # stage and run; judges nothing
+python3 -I workflows/workflow-039/tests/check_fixtures.py  # judge the tree; runs nothing
+```
+
+15 cases, 69 checks, zero failures, and every passing check broken on purpose by one of 28
+corruptions — 24 of 24 falsified, nothing vacuous. The expected rank order is a hand-written
+column of a table in `make_metrics.py`, not the output of a sort, so it cannot be satisfied by
+agreeing with a bug in the node's own sort key; and each tier of the ranking policy is pinned
+by exactly one adjacent pair, so dropping any tier inverts a pair the judge can name.
+
+That is still not Gate A, and the judge says so on every run: nodes 01–05 have never run, and
+two of seven nodes passing is a statement about a join and a report, not about a measurement.
 
 ### Running on Silva
 

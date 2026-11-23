@@ -14,6 +14,16 @@ Ranking policy, in order:
   4. **Peptide content, descending.** More human first.
   5. **Clone id**, so the order is deterministic.
 
+Two columns in this join have a second name upstream, and this node prefers one of each:
+`n_liabilities`, which node 01 decided and this node recounts from the rows of
+liabilities.csv, and the red/amber totals, where flags.csv carries both five colour columns
+and an explicit `n_red`/`n_amber` pair and the pair wins. Both choices are deliberate --
+the hit rows and the explicit counts are the more precise of each pair -- and both are now
+reported in a WARNING line when the two sources disagree, because the figure a reader sees
+should never be the one they had no way of knowing was chosen. The flag case matters most:
+the colours are what a reader looks at, so a clone whose `flag_psh_cdr_vicinity` reads
+`red` can sit at the top of the shortlist if `n_red` says zero.
+
 Nothing is filtered. Every clone that entered the panel leaves it, including the ones that
 failed annotation or modelling, with a status column saying so. The ranking is a sort over
 columns that are all present in the output, so a user who disagrees with this weighting can
@@ -174,6 +184,13 @@ def main():
         if row.get("verdict") == "kept" and row.get("clone_id"):
             proposal_counts[row["clone_id"]] = proposal_counts.get(row["clone_id"], 0) + 1
 
+    # Two quantities in this join have a second name, and in both cases node 06 silently
+    # prefers one. Preferring it is defensible; preferring it in silence is not, because an
+    # assumed answer then looks like a resolved one. Both disagreements are collected and
+    # reported, per CLAUDE.md's rule on re-derived upstream facts.
+    liability_disagreements = []
+    flag_disagreements = []
+
     rows = []
     for clone_id, annotation in annotations.items():
         metrics = developability.get(clone_id, {})
@@ -207,16 +224,39 @@ def main():
             status = "ok"
 
         flag_values = [flag_row.get(column, "") for column in FLAG_COLUMNS]
-        n_red = (
-            to_int(flag_row.get("n_red"), 0)
-            if flag_row.get("n_red") not in (None, "")
-            else sum(1 for value in flag_values if value == "red")
-        )
-        n_amber = (
-            to_int(flag_row.get("n_amber"), 0)
-            if flag_row.get("n_amber") not in (None, "")
-            else sum(1 for value in flag_values if value == "amber")
-        )
+        colour_red = sum(1 for value in flag_values if value == "red")
+        colour_amber = sum(1 for value in flag_values if value == "amber")
+        # flags.csv describes a clone twice: five colour columns, and an n_red/n_amber
+        # pair. The pair wins when it is present, and the pair is the one a reader is less
+        # likely to open the file for -- so a clone whose flag column reads red can sit at
+        # the top of the shortlist. If the two disagree, say so.
+        explicit_red = flag_row.get("n_red") not in (None, "")
+        explicit_amber = flag_row.get("n_amber") not in (None, "")
+        n_red = to_int(flag_row.get("n_red"), 0) if explicit_red else colour_red
+        n_amber = to_int(flag_row.get("n_amber"), 0) if explicit_amber else colour_amber
+        if explicit_red and n_red != colour_red:
+            flag_disagreements.append(
+                f"{clone_id}: flags.csv gives n_red={n_red} and its colour columns read "
+                f"{colour_red} red ({', '.join(f'{c}={flag_row.get(c, chr(63))}' for c in FLAG_COLUMNS)})"
+            )
+        if explicit_amber and n_amber != colour_amber:
+            flag_disagreements.append(
+                f"{clone_id}: flags.csv gives n_amber={n_amber} and its colour columns "
+                f"read {colour_amber} amber"
+            )
+
+        # n_liabilities has the same problem. Node 01 decided it and wrote it into
+        # annotations.csv; the line below fills the same column name by recounting the hit
+        # rows. The recount is what reaches the user, so the disagreement has to be said
+        # out loud rather than resolved quietly (CLAUDE.md: don't re-derive upstream facts).
+        claimed_liabilities = annotation.get("n_liabilities")
+        counted_liabilities = liability_counts.get(clone_id, 0)
+        if claimed_liabilities not in (None, "") and \
+                to_int(claimed_liabilities, -1) != counted_liabilities:
+            liability_disagreements.append(
+                f"{clone_id}: node 01 reported n_liabilities={claimed_liabilities} and "
+                f"liabilities.csv holds {counted_liabilities} hit row(s) for it"
+            )
 
         rows.append(
             {
@@ -260,6 +300,23 @@ def main():
                     if key not in set(OUTPUT_FIELDS) and key not in {"status", "reason"}
                 },
             }
+        )
+
+    if liability_disagreements:
+        warn(
+            f"n_liabilities disagrees with the hit rows for "
+            f"{len(liability_disagreements)} clone(s). The count in ranked_panel.csv is "
+            f"this node's recount of liabilities.csv, not node 01's figure: "
+            + "; ".join(liability_disagreements[:8])
+            + (" ..." if len(liability_disagreements) > 8 else "")
+        )
+    if flag_disagreements:
+        warn(
+            f"flags.csv contradicts itself for {len(flag_disagreements)} clone(s). The "
+            f"explicit n_red/n_amber columns are what this node ranks on, so a clone whose "
+            f"colour column reads red can rank above one whose does not: "
+            + "; ".join(flag_disagreements[:8])
+            + (" ..." if len(flag_disagreements) > 8 else "")
         )
 
     rows.sort(key=main_sort_key)
