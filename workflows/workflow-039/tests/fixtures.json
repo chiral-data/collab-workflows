@@ -119,7 +119,8 @@
       "id": "bundled-paired-panel",
       "tier": "image",
       "shape": "the two paired VH/VL clones in input_files/example_panel.csv",
-      "needs": "probe_panel.py, and the image",
+      "evidence": "probe_panel.py on input_files/example_panel.csv: 2 clones, both ids written rather than falling back to the positional clone_NNNN. ib_example VH 121aa VL 107aa; ablang2_example VH 121aa VL 112aa. Every chain carries exactly 2 cysteines, so the parity is even on all four and no unpaired-cysteine liability is due. Zero N-X-S/T sequons anywhere in the panel, by this probe's own regex. Cleaning changed no length, so the string each node numbers is the string in the file.",
+      "needs": "the image",
       "why": "The most ordinary input there is, and the one no test has ever run end to end. Its job is to assert the GOOD PATH WAS TAKEN: chain types resolved from ANARCI rather than from a fallback, germlines assigned, and the clone ids in annotations.csv the same strings the panel file holds. 037's first-chain fallback was in force on every real run for weeks and was right every time, so nothing failed.",
       "pins": "§D1, §D3",
       "params": { "PARAM_NUMBERING_SCHEME": "imgt", "PARAM_CDR_DEFINITION": "imgt" },
@@ -134,7 +135,7 @@
       "id": "nanobody-vhh-only",
       "tier": "image",
       "shape": "a single VHH sequence, no light chain",
-      "needs": "probe_panel.py, and the image",
+      "needs": "the image",
       "why": "SFvCSP is undefined without a light chain, and the remaining TAP bounds are calibrated on paired therapeutics. The row must carry thresholds_not_calibrated rather than being silently compared against bounds that do not apply to it.",
       "pins": "open item 9, §D8",
       "params": { "PARAM_RECEPTOR_TYPE": "auto" },
@@ -147,7 +148,7 @@
       "id": "fasta-input-path",
       "tier": "image",
       "shape": "the same clones as a FASTA with _VH/_VL suffixed records",
-      "needs": "probe_panel.py, and the image",
+      "needs": "the image",
       "why": "Two input formats are two parsers. The FASTA path pairs records by a name convention, so a clone whose suffix is missing or doubled is a mis-pair rather than an error -- and a mis-paired VH/VL produces a perfectly ordinary-looking SFvCSP for an antibody that does not exist.",
       "pins": "§D1",
       "expect": [
@@ -159,7 +160,7 @@
       "id": "clone-with-planted-liabilities",
       "tier": "image",
       "shape": "one clone carrying a planted N-glycosylation sequon, an NG, a DP and one free cysteine",
-      "needs": "probe_panel.py, and the image",
+      "needs": "the image",
       "why": "Outstanding item 8. The unit tests cover this synthetically against the node's own scanner; this runs it against a real sequence through the real node and asserts it is flagged for exactly those and nothing else. An over-eager scanner that flags every N is as useless as one that flags none.",
       "pins": "open item 8",
       "expect": [
@@ -171,7 +172,7 @@
       "id": "kabat-and-imgt-over-one-panel",
       "tier": "image",
       "shape": "the bundled panel annotated twice, under imgt and under kabat",
-      "needs": "probe_panel.py, and the image",
+      "needs": "the image",
       "why": "The CDR definitions differ, so the vicinity set and therefore PSH differ -- legitimately. What must NOT differ is which residue of the input each numbered position refers to. This is the cross-scheme join, and it is the defect class CLAUDE.md names: a downstream node re-deriving a boundary an upstream node already decided.",
       "pins": "§D3",
       "params": { "PARAM_NUMBERING_SCHEME": "kabat", "PARAM_CDR_DEFINITION": "kabat" },
@@ -184,7 +185,7 @@
       "id": "unnumberable-clone-in-an-otherwise-good-panel",
       "tier": "image",
       "shape": "three good clones and one sequence ANARCI cannot number",
-      "needs": "probe_panel.py, and the image",
+      "needs": "the image",
       "why": "Gate A's half of R1. A panel is the unit of work, so one bad clone must not shorten the table: the run completes, that clone carries a recorded failed row with its reason, and every declared output is still written. A node that dropped the row would produce a shorter table that reads as a smaller panel.",
       "pins": "§D12",
       "expect": [
@@ -326,7 +327,7 @@
     {
       "name": "psh-is-the-constructed-answer",
       "tier": "image",
-      "needs": "make_models.py, probe_model.py",
+      "needs": "make_models.py",
       "why": "The whole point of a synthetic model: a handful of residues at hand-chosen separations and exposures, so the CDR-vicinity PSH is arithmetic the suite computes independently. Agreement means node 03's pipeline from PDB to number is intact -- which is a different claim from the formula being TAP's, and that one belongs to control D1.",
       "pins": "§D2",
       "expect": [
@@ -345,6 +346,7 @@
     {
       "name": "a-salt-bridge-changes-the-sum-it-is-in",
       "tier": "image",
+      "evidence": "probe_model.py's own arithmetic is confirmed against a hand-built three-residue PDB: LYS1:NZ at the origin and ASP2:OD1 at (3,0,0) is reported as one salt-bridge candidate at exactly 3.0000 A, one residue pair inside 7.5 A by closest atom and one by centroid, with a third residue 20 A away excluded by both. Hand-computed and probe-reported agree on all six facts, so the probe can be used to falsify node 03 rather than only to describe it.",
       "needs": "make_models.py",
       "why": "A K-D pair at 3.0 A is bridged and takes glycine's hydrophobicity and zero charge; the same pair at 3.3 A is not. The two models differ by 0.3 A and must differ in PSH, PPC and PNC. Without this the substitution is only unit-tested against the node's own function.",
       "pins": "§D2, §D11",

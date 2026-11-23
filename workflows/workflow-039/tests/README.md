@@ -167,6 +167,8 @@ Four files, and the split is the design:
 | `fixtures.json` | what each case is, what it needs, and what must come out of it |
 | `plan.py` | turns `fixtures.json` into a TSV run plan, so no driver holds a second copy of the case list. A case added to `fixtures.json` is run by the driver with no change to the driver. **Built** |
 | `unit_checks.py` | the `unit` section: 95 checks in 11 units, reporting `{unit: {status, detail}}` so a failure lands in the same table as everything else. **Built** |
+| `probe_panel.py` | measures a panel CSV or FASTA with its own reader. **Built** |
+| `probe_model.py` | measures a PDB off the fixed columns, with its own distance arithmetic. **Built** |
 | `run_fixtures.sh` | does the work and decides nothing. Stages a tree per case, runs each node, leaves its inputs, outputs, log and exit code on disk |
 | `check_fixtures.py` | reads that tree and judges it. Re-runnable over a finished run without paying for the run again |
 
@@ -182,10 +184,27 @@ Every node runs in the image with `--network none`. Each node's exit code goes t
 tell *this node produced nothing* from *this node was never reached*.
 
 **The probes share no parser with the nodes.** `probe_panel.py` parses the panel CSV and
-FASTA by hand; `probe_model.py` parses `ATOM` records by hand. No biotite, no Biopython, no
-ANARCI. A measurement taken through the code's own parser shares the code's own bugs and
-agrees with it for the wrong reason (§D11) — this is the one rule 038 credits its whole suite
-to, and it is exactly what today's 95 checks do not do.
+FASTA by hand; `probe_model.py` parses `ATOM` records off the fixed columns by hand. No
+biotite, no Biopython, no ANARCI, no `csv`, no numpy, and nothing imported from any node. A
+measurement taken through the code's own parser shares the code's own bugs and agrees with it
+for the wrong reason (§D11) — this is the one rule 038 credits its whole suite to, and it is
+exactly what the 95 unit checks do not do.
+
+With a CSV the risk is not that `csv` is buggy. It is that node 01 makes four interpretive
+decisions on the way in and reusing its reader would reuse all four: which column is the heavy
+chain (`vh`/`vhh`/`heavy`/`h`), what sequence cleaning removes, what a blank `clone_id` falls
+back to, and how FASTA records are paired by name suffix. Each is a place where the panel can
+be read completely and wrongly. `probe_panel.py` derives all four independently and reports
+the raw length beside the cleaned one, so a cleaning step that removed something the node then
+numbered is visible rather than assumed away.
+
+`probe_model.py`'s arithmetic is itself checked against a hand-built structure rather than
+asserted: a three-residue PDB with `LYS1:NZ` at the origin and `ASP2:OD1` at (3, 0, 0) must
+report one salt-bridge candidate at exactly 3.0000 Å, one residue pair inside 7.5 Å by closest
+atom and one by centroid, and a third residue 20 Å away excluded by both. It does, on all six
+facts. It also reports the pair count **both** ways, by centroid and by closest atom, because
+node 03 uses a centroid pre-filter before a closest-atom test and a pre-filter that is too
+tight silently drops pairs the real test would have kept.
 
 **The generators build the answer, not just the input.** `make_models.py` writes Fv PDBs with
 hand-placed atoms whose CDR-vicinity PSH is arithmetic the suite computes independently;
@@ -241,7 +260,7 @@ print({k: len(v) for k, v in d.items() if isinstance(v, list) and not k.startswi
 | Gate A in the image | **not met** — and the image has never been built |
 | Gate B | **not met** — no control has been run; 5 of 9 are blocked on reference data |
 
-Two things have actually been measured, and both found something:
+Three things have actually been measured:
 
 - 040's `audit_ports.py`, pointed at this workflow, reports node 02's undeclared `models`
   directory — the finding in *Why this exists*.
@@ -249,6 +268,10 @@ Two things have actually been measured, and both found something:
   the first run of that cross-check reported one unit running checks the fixtures did not
   name and one named unit with nothing attributed to it. Both are now reconciled; the
   mechanism stays, because a check nothing attributes is a check nobody reads (§D13).
+- `probe_panel.py` on the bundled panel: 2 clones, VH 121aa both, VL 107aa and 112aa, exactly
+  2 cysteines per chain so the parity is even on all four, zero N-X-S/T sequons anywhere, and
+  no length changed by cleaning. That is the `evidence` string on the `bundled-paired-panel`
+  case, and it is the first entry in this suite to have one.
 
 ## Known gaps
 
