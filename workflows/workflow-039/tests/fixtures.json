@@ -13,7 +13,7 @@
     "  shape      what the input is",
     "  evidence   what was MEASURED, and by what. Never a recollection, never a citation.",
     "             Absent until something has actually been measured -- a fixture earns its",
-    "             place by measurement, never by reputation (§D14).",
+    "             place by measurement, never by reputation (\u00a7D14).",
     "  needs      a harness capability that does not exist yet. An entry carrying 'needs'",
     "             cannot run, and says so rather than silently passing.",
     "  why        what a reader would get wrong without this case.",
@@ -25,103 +25,161 @@
     "",
     "'rejections' do not name a check. They carry 'expect_error' -- a substring the refusal",
     "must contain -- or 'expect_ok': true for the counter-cases, because a guard that refuses",
-    "everything passes every refusal test (§D5)."
+    "everything passes every refusal test (\u00a7D5)."
   ],
-
-  "_unit_comment": "No input file, only the node code and the suite. These 112 checks live in tests/unit_checks.py, grouped into the units named below; the file reads this list out of this one rather than restating it, so a check that drifts out of every unit is reported instead of being lost. They are necessary and they are NOT a gate: they call the nodes' own functions on in-memory residues, so they share every assumption with the code under test (§D11).",
+  "_unit_comment": "No input file, only the node code and the suite. These 112 checks live in tests/unit_checks.py, grouped into the units named below; the file reads this list out of this one rather than restating it, so a check that drifts out of every unit is reported instead of being lost. They are necessary and they are NOT a gate: they call the nodes' own functions on in-memory residues, so they share every assumption with the code under test (\u00a7D11).",
   "unit": [
     {
       "name": "cdr-and-anchor-borders-come-from-the-tables",
       "tier": "host",
       "why": "Anchors are derived as the positions flanking each CDR, and TAP's CDR vicinity is defined over 'CDR and anchor residues'. An off-by-one here moves the vicinity set, which moves PSH, PPC and PNC together -- so every downstream number is wrong in a way that still looks plausible.",
-      "pins": "§D3",
-      "expect": [{ "check": "unit_region_borders", "status": "open" }]
+      "pins": "\u00a7D3",
+      "expect": [
+        {
+          "check": "unit_region_borders",
+          "status": "open"
+        }
+      ]
     },
     {
       "name": "liability-motifs-report-every-overlap-and-their-positions",
       "tier": "host",
       "why": "The motif set deliberately overlaps: NGS is a sequon AND an NG deamidation site. A scanner that stopped at the first match would report one liability where there are two, and the position is what joins a liability to its residue's exposure.",
-      "pins": "§D3",
-      "expect": [{ "check": "unit_liability_motifs", "status": "open" }]
+      "pins": "\u00a7D3",
+      "expect": [
+        {
+          "check": "unit_liability_motifs",
+          "status": "open"
+        }
+      ]
     },
     {
       "name": "the-unpaired-cysteine-rule-is-asymmetric-on-purpose",
       "tier": "host",
       "why": "Blocking any CHANGE of cysteine parity would also block a substitution that REMOVES an already-unpaired cysteine, which is a repair rather than a risk. The symmetric version shipped and the unit tests caught it.",
       "pins": "823cce4d",
-      "expect": [{ "check": "unit_rescreen_rules", "status": "open" }]
+      "expect": [
+        {
+          "check": "unit_rescreen_rules",
+          "status": "open"
+        }
+      ]
     },
     {
       "name": "hydrophobicity-normalises-into-one-two",
       "tier": "host",
       "why": "TAP's PSH sums H(R1)H(R2)/r^2 with Kyte-Doolittle rescaled to [1,2]. On the raw -4.5..4.5 scale the products change sign and the sum stops meaning anything.",
-      "pins": "§D2",
-      "expect": [{ "check": "unit_hydrophobicity_normalisation", "status": "open" }]
+      "pins": "\u00a7D2",
+      "expect": [
+        {
+          "check": "unit_hydrophobicity_normalisation",
+          "status": "open"
+        }
+      ]
     },
     {
       "name": "salt-bridged-residues-take-glycines-value",
       "tier": "host",
       "why": "The paper substitutes glycine's hydrophobicity and zero charge for a salt-bridged residue. Skipping that makes every salt bridge read as a charge patch.",
-      "pins": "§D2",
+      "pins": "\u00a7D2",
       "expect": [
-        { "check": "unit_charge_table", "status": "open" },
-        { "check": "unit_salt_bridges", "status": "open" }
+        {
+          "check": "unit_charge_table",
+          "status": "open"
+        },
+        {
+          "check": "unit_salt_bridges",
+          "status": "open"
+        }
       ]
     },
     {
       "name": "pair-sums-on-a-geometry-with-a-known-answer",
       "tier": "host",
       "why": "Two and three single-atom residues at hand-chosen separations, so the sum is arithmetic a reader can check by hand. This is the only place the PSH/PPC/PNC formula itself is pinned; everything above it is plumbing.",
-      "pins": "§D2",
-      "expect": [{ "check": "unit_pair_sums", "status": "open" }]
+      "pins": "\u00a7D2",
+      "expect": [
+        {
+          "check": "unit_pair_sums",
+          "status": "open"
+        }
+      ]
     },
     {
       "name": "every-table-2-boundary-flags-on-the-correct-side",
       "tier": "host",
       "why": "PSH has two amber bands and is red on BOTH sides; SFvCSP is flagged on the low side only. Inclusive-vs-exclusive at five boundaries is ten chances to misread one paper's table.",
-      "pins": "§D8",
-      "expect": [{ "check": "unit_flag_boundaries", "status": "open" }]
+      "pins": "\u00a7D8",
+      "expect": [
+        {
+          "check": "unit_flag_boundaries",
+          "status": "open"
+        }
+      ]
     },
     {
       "name": "the-numbering-to-input-index-join",
       "tier": "host",
       "why": "The residue table is what lets two numbering schemes and a predicted structure refer to the same residue. If it drifts, a liability is reported at the wrong position and its exposure is read off a different residue entirely -- and nothing fails.",
-      "pins": "§D3",
-      "expect": [{ "check": "unit_sequence_index_mapping", "status": "open" }]
+      "pins": "\u00a7D3",
+      "expect": [
+        {
+          "check": "unit_sequence_index_mapping",
+          "status": "open"
+        }
+      ]
     },
     {
       "name": "cdr-vicinity-membership-on-a-built-geometry",
       "tier": "host",
       "why": "TAP's vicinity is the exposed CDR and anchor residues plus any exposed residue with a heavy atom within 4 A of one. Four checks pin it: the seeds are the CDR and anchor set, an exposed neighbour inside 4 A is added, a buried neighbour is not, and a distant framework residue is not. Membership decides what PSH, PPC and PNC are summed over, so getting it wrong moves all three together.",
-      "pins": "§D2",
-      "expect": [{ "check": "unit_cdr_vicinity", "status": "open" }]
+      "pins": "\u00a7D2",
+      "expect": [
+        {
+          "check": "unit_cdr_vicinity",
+          "status": "open"
+        }
+      ]
     },
     {
       "name": "panel-ranking-order",
       "tier": "host",
       "why": "Red flags, then exposed liabilities, then amber, then humanness, with failures last overall. The documented policy and the sort key have to be the same thing; they were not, and the unit tests caught which one was wrong.",
       "pins": "823cce4d",
-      "expect": [{ "check": "unit_rank_order", "status": "open" }]
+      "expect": [
+        {
+          "check": "unit_rank_order",
+          "status": "open"
+        }
+      ]
     },
     {
       "name": "a-missing-models-directory-is-diagnosed-not-guessed",
       "tier": "host",
       "evidence": "Measured on both nodes' classify_models(): node 03 returns not-staged for an absent directory with a reason that does not blame node 02, and staged for a present one with a per-clone reason. Node 07 returns four distinct states for absent / staged-empty / staged-but-none-shortlisted / ok, with three different sentences for the three causes of an empty viewer -- where the previous guard emitted one sentence for all three and nothing at all for the first.",
       "why": "Node 07's warning used to be guarded by glob(\"./inputs/models/*.pdb\"), so it could only fire when models WERE present and none was shortlisted, which is the harmless case. With no models staged the glob was empty, nothing was warned, and the report rendered complete with an empty viewer. Node 03 meanwhile recorded \"no model from node 02\" for both causes, blaming node 02 for a staging failure that was not its fault -- on every clone at once.",
-      "pins": "§D1, §D3, §D7",
-      "expect": [{ "check": "unit_missing_models_is_diagnosed" }]
+      "pins": "\u00a7D1, \u00a7D3, \u00a7D7",
+      "expect": [
+        {
+          "check": "unit_missing_models_is_diagnosed"
+        }
+      ]
     },
     {
       "name": "the-calibration-judge-can-never-skip-itself",
       "tier": "host",
       "needs": "check_fixtures.py's CHECKS table and its skip-conversion rule",
       "why": "038 shipped exactly this: check_campaign.py converted FAIL to SKIP for any check needing a node at or after the one that aborted, and the check that JUDGES the abort read node 01 -- so an abort at node 01 skipped the judge along with all fifteen checks it was meant to judge. 0 pass, 0 fail, 16 skipped, exit 0. A comment at that line asserted the invariant held; it was never tested, and it was false. This introspects our own CHECKS table and requires the judging checks to be exempt by IDENTITY, not by node index.",
-      "pins": "§D13",
-      "expect": [{ "check": "unit_judge_is_never_skipped", "status": "open" }]
+      "pins": "\u00a7D13",
+      "expect": [
+        {
+          "check": "unit_judge_is_never_skipped",
+          "status": "open"
+        }
+      ]
     }
   ],
-
-  "_fixtures_comment": "Nodes 01 and 04 in full, node 02 under --dry-run, over real panels. Every output is checked against probe_panel.py, which parses the panel CSV and FASTA by hand -- no Biopython, no ANARCI -- so the measurement does not share a parser with the code under test (§D11).",
+  "_fixtures_comment": "Nodes 01 and 04 in full, node 02 under --dry-run, over real panels. Every output is checked against probe_panel.py, which parses the panel CSV and FASTA by hand -- no Biopython, no ANARCI -- so the measurement does not share a parser with the code under test (\u00a7D11).",
   "fixtures": [
     {
       "id": "bundled-paired-panel",
@@ -130,13 +188,28 @@
       "evidence": "probe_panel.py on input_files/example_panel.csv: 2 clones, both ids written rather than falling back to the positional clone_NNNN. ib_example VH 121aa VL 107aa; ablang2_example VH 121aa VL 112aa. Every chain carries exactly 2 cysteines, so the parity is even on all four and no unpaired-cysteine liability is due. Zero N-X-S/T sequons anywhere in the panel, by this probe's own regex. Cleaning changed no length, so the string each node numbers is the string in the file.",
       "needs": "the image",
       "why": "The most ordinary input there is, and the one no test has ever run end to end. Its job is to assert the GOOD PATH WAS TAKEN: chain types resolved from ANARCI rather than from a fallback, germlines assigned, and the clone ids in annotations.csv the same strings the panel file holds. 037's first-chain fallback was in force on every real run for weeks and was right every time, so nothing failed.",
-      "pins": "§D1, §D3",
-      "params": { "PARAM_NUMBERING_SCHEME": "imgt", "PARAM_CDR_DEFINITION": "imgt" },
+      "pins": "\u00a7D1, \u00a7D3",
+      "params": {
+        "PARAM_NUMBERING_SCHEME": "imgt",
+        "PARAM_CDR_DEFINITION": "imgt"
+      },
       "expect": [
-        { "check": "annotations_match_probe", "status": "open" },
-        { "check": "chain_types_resolved_not_guessed", "status": "open" },
-        { "check": "clone_ids_are_the_input_strings", "status": "open" },
-        { "check": "every_declared_output_written", "status": "open" }
+        {
+          "check": "annotations_match_probe",
+          "status": "open"
+        },
+        {
+          "check": "chain_types_resolved_not_guessed",
+          "status": "open"
+        },
+        {
+          "check": "clone_ids_are_the_input_strings",
+          "status": "open"
+        },
+        {
+          "check": "every_declared_output_written",
+          "status": "open"
+        }
       ]
     },
     {
@@ -145,11 +218,19 @@
       "shape": "a single VHH sequence, no light chain",
       "needs": "the image",
       "why": "SFvCSP is undefined without a light chain, and the remaining TAP bounds are calibrated on paired therapeutics. The row must carry thresholds_not_calibrated rather than being silently compared against bounds that do not apply to it.",
-      "pins": "open item 9, §D8",
-      "params": { "PARAM_RECEPTOR_TYPE": "auto" },
+      "pins": "open item 9, \u00a7D8",
+      "params": {
+        "PARAM_RECEPTOR_TYPE": "auto"
+      },
       "expect": [
-        { "check": "receptor_type_detected", "status": "open" },
-        { "check": "thresholds_not_calibrated_recorded", "status": "open" }
+        {
+          "check": "receptor_type_detected",
+          "status": "open"
+        },
+        {
+          "check": "thresholds_not_calibrated_recorded",
+          "status": "open"
+        }
       ]
     },
     {
@@ -158,10 +239,16 @@
       "shape": "the same clones as a FASTA with _VH/_VL suffixed records",
       "needs": "the image",
       "why": "Two input formats are two parsers. The FASTA path pairs records by a name convention, so a clone whose suffix is missing or doubled is a mis-pair rather than an error -- and a mis-paired VH/VL produces a perfectly ordinary-looking SFvCSP for an antibody that does not exist.",
-      "pins": "§D1",
+      "pins": "\u00a7D1",
       "expect": [
-        { "check": "annotations_match_probe", "status": "open" },
-        { "check": "fasta_and_csv_agree", "status": "open" }
+        {
+          "check": "annotations_match_probe",
+          "status": "open"
+        },
+        {
+          "check": "fasta_and_csv_agree",
+          "status": "open"
+        }
       ]
     },
     {
@@ -172,8 +259,14 @@
       "why": "Outstanding item 8. The unit tests cover this synthetically against the node's own scanner; this runs it against a real sequence through the real node and asserts it is flagged for exactly those and nothing else. An over-eager scanner that flags every N is as useless as one that flags none.",
       "pins": "open item 8",
       "expect": [
-        { "check": "liabilities_match_probe", "status": "open" },
-        { "check": "liability_positions_are_addressable", "status": "open" }
+        {
+          "check": "liabilities_match_probe",
+          "status": "open"
+        },
+        {
+          "check": "liability_positions_are_addressable",
+          "status": "open"
+        }
       ]
     },
     {
@@ -182,11 +275,20 @@
       "shape": "the bundled panel annotated twice, under imgt and under kabat",
       "needs": "the image",
       "why": "The CDR definitions differ, so the vicinity set and therefore PSH differ -- legitimately. What must NOT differ is which residue of the input each numbered position refers to. This is the cross-scheme join, and it is the defect class CLAUDE.md names: a downstream node re-deriving a boundary an upstream node already decided.",
-      "pins": "§D3",
-      "params": { "PARAM_NUMBERING_SCHEME": "kabat", "PARAM_CDR_DEFINITION": "kabat" },
+      "pins": "\u00a7D3",
+      "params": {
+        "PARAM_NUMBERING_SCHEME": "kabat",
+        "PARAM_CDR_DEFINITION": "kabat"
+      },
       "expect": [
-        { "check": "sequence_index_join_is_scheme_invariant", "status": "open" },
-        { "check": "cdr_definition_recorded", "status": "open" }
+        {
+          "check": "sequence_index_join_is_scheme_invariant",
+          "status": "open"
+        },
+        {
+          "check": "cdr_definition_recorded",
+          "status": "open"
+        }
       ]
     },
     {
@@ -195,10 +297,16 @@
       "shape": "three good clones and one sequence ANARCI cannot number",
       "needs": "the image",
       "why": "Gate A's half of R1. A panel is the unit of work, so one bad clone must not shorten the table: the run completes, that clone carries a recorded failed row with its reason, and every declared output is still written. A node that dropped the row would produce a shorter table that reads as a smaller panel.",
-      "pins": "§D12",
+      "pins": "\u00a7D12",
       "expect": [
-        { "check": "failed_clone_recorded_not_dropped", "status": "open" },
-        { "check": "every_declared_output_written", "status": "open" }
+        {
+          "check": "failed_clone_recorded_not_dropped",
+          "status": "open"
+        },
+        {
+          "check": "every_declared_output_written",
+          "status": "open"
+        }
       ]
     },
     {
@@ -207,16 +315,24 @@
       "shape": "the bundled panel through node 04 against the baked human-oas database",
       "needs": "the image",
       "why": "Node 04 depends on node 01 rather than node 02 deliberately -- humanness is a sequence property and does not need a structure. That choice is only safe if the peptide content it reports is reproducible from the sequence alone, which is what this asserts. The externally fixed value lives in control H1.",
-      "pins": "§D2",
-      "params": { "PARAM_HUMANNESS_DB": "human-oas", "PARAM_PEPTIDE_LENGTH": "9" },
+      "pins": "\u00a7D2",
+      "params": {
+        "PARAM_HUMANNESS_DB": "human-oas",
+        "PARAM_PEPTIDE_LENGTH": "9"
+      },
       "expect": [
-        { "check": "peptide_content_reproducible", "status": "open" },
-        { "check": "humanness_db_recorded", "status": "open" }
+        {
+          "check": "peptide_content_reproducible",
+          "status": "open"
+        },
+        {
+          "check": "humanness_db_recorded",
+          "status": "open"
+        }
       ]
     }
   ],
-
-  "_rejections_comment": "Inputs the workflow must refuse, asserting both the exit status and that the refusal names the stated reason. These nodes call fail() on 46 distinct paths and not one is asserted end to end today (§D5). The 'expect_ok' entries are the counter-cases: a guard that refuses everything passes every refusal test.",
+  "_rejections_comment": "Inputs the workflow must refuse, asserting both the exit status and that the refusal names the stated reason. These nodes call fail() on 46 distinct paths and not one is asserted end to end today (\u00a7D5). The 'expect_ok' entries are the counter-cases: a guard that refuses everything passes every refusal test.",
   "rejections": [
     {
       "name": "a-truncated-fv-is-refused",
@@ -226,7 +342,7 @@
       "expect_error": "could not be numbered",
       "status": "open",
       "why": "A sequence too short to number is the commonest real input error, and the one most likely to be silently tolerated: ANARCI returns nothing and a node that treated nothing as an empty CDR set would produce a clone with zero liabilities and a flattering PSH.",
-      "pins": "§D5, open item 5"
+      "pins": "\u00a7D5, open item 5"
     },
     {
       "name": "a-full-igg-is-refused-naming-the-fv",
@@ -236,7 +352,7 @@
       "expect_error": "Fv",
       "status": "open",
       "why": "A full-length heavy chain numbers fine for its first ~120 residues, so this does not fail on its own. Everything downstream is defined on the Fv, so a silently accepted IgG gets TAP metrics computed over a constant region nobody asked about.",
-      "pins": "§D5, open item 5"
+      "pins": "\u00a7D5, open item 5"
     },
     {
       "name": "an-scfv-is-refused-rather-than-split",
@@ -246,7 +362,7 @@
       "expect_error": "scFv",
       "status": "open",
       "why": "Open item 7 is explicit that node 01 refuses scFvs rather than splitting them, because a linker detector is a plausible source of silent mis-splits. A refusal that is only a design note is not a refusal.",
-      "pins": "§D5, open item 7"
+      "pins": "\u00a7D5, open item 7"
     },
     {
       "name": "a-nanobody-given-a-light-chain-is-refused",
@@ -256,7 +372,7 @@
       "expect_error": "nanobody",
       "status": "open",
       "why": "The receptor type decides which ImmuneBuilder predictor runs and whether SFvCSP is defined. A VHH presented with a light chain is a contradiction, and resolving it by picking one would make the predictor choice unreproducible from the input.",
-      "pins": "§D5"
+      "pins": "\u00a7D5"
     },
     {
       "name": "a-duplicate-clone-id-is-refused",
@@ -266,7 +382,7 @@
       "expect_error": "Duplicate clone_id",
       "status": "open",
       "why": "clone_id is the join key for all seven nodes. Two rows sharing one would make the final table silently depend on dict ordering.",
-      "pins": "§D3"
+      "pins": "\u00a7D3"
     },
     {
       "name": "an-invalid-custom-motif-regex-is-refused",
@@ -276,7 +392,7 @@
       "expect_error": "invalid regex",
       "status": "open",
       "why": "liability_motifs accepts a user file. An unparseable pattern must fail at validation, not at the first sequence that happens to reach it, or a panel fails halfway with a traceback instead of a reason.",
-      "pins": "§D5"
+      "pins": "\u00a7D5"
     },
     {
       "name": "an-unknown-numbering-scheme-is-refused",
@@ -286,7 +402,7 @@
       "expect_error": "must be one of",
       "status": "open",
       "why": "A typo'd scheme name must not fall through to a default. Silently numbering under IMGT when the operator asked for Kabat gives CDR boundaries that are wrong by several residues and look entirely normal.",
-      "pins": "§D5, §D3"
+      "pins": "\u00a7D5, \u00a7D3"
     },
     {
       "name": "an-unknown-threshold-set-is-refused",
@@ -296,7 +412,7 @@
       "expect_error": "must be 'clinical' or 'none'",
       "status": "open",
       "why": "tap_threshold_set=none is a legitimate request to compute without flagging. A typo must not silently become 'clinical' and start emitting verdicts the operator did not ask for.",
-      "pins": "§D5, §D8"
+      "pins": "\u00a7D5, \u00a7D8"
     },
     {
       "name": "the-bundled-panel-is-still-accepted",
@@ -306,7 +422,7 @@
       "expect_ok": true,
       "status": "open",
       "why": "The counter-case for every node 01 refusal above. Without it, a node 01 that refused all input would pass seven refusal tests.",
-      "pins": "§D5"
+      "pins": "\u00a7D5"
     },
     {
       "name": "a-nanobody-alone-is-still-accepted",
@@ -316,7 +432,7 @@
       "expect_ok": true,
       "status": "open",
       "why": "The counter-case specifically for the VHH-plus-light-chain refusal, which must reject the contradiction and not the nanobody.",
-      "pins": "§D5"
+      "pins": "\u00a7D5"
     },
     {
       "name": "threshold-set-none-is-still-accepted",
@@ -326,21 +442,232 @@
       "expect_ok": true,
       "status": "open",
       "why": "The counter-case for the threshold-set refusal, and the configuration 039 falls back to if Gate B's calibration control is not met -- so it has to work.",
-      "pins": "§D5, §D2"
+      "pins": "\u00a7D5, \u00a7D2"
     }
   ],
-
   "_downstream_comment": "Nodes 03, 06 and 07 in full and node 05 under --dry-run, over synthetic Fv models and metric tables whose correct answer is known by construction. This is what makes them deterministic and reachable without the modeller: those nodes read structured output, not a predictor. make_models.py writes PDBs with hand-placed atoms; probe_model.py re-measures them with its own ATOM parser.",
   "downstream": [
+    {
+      "name": "every-node-gets-what-it-declares-and-writes-only-what-it-declared",
+      "tier": "host",
+      "scope": "every-case",
+      "evidence": "Measured on the host, 2026-11-23: nodes 06 and 07 import nothing third-party, not even lazily, so this case runs end to end with no image. Applied to every case in the run rather than to one tree: with the bare `models` declaration all seven declared inputs of node 07 stage, and before the fix `models/*.pdb` resolved to nothing and was reported unstaged.",
+      "why": "Silva hands a node the inputs it DECLARES, matched by basename, and copies the outputs it DECLARES -- not whatever the code happens to read or write. run_fixtures.py stages exactly that way, so an input that resolves to nothing and an output nothing declares both fall out of the staging rather than being asserted on top of it. This is the declaration that held `models/*.pdb` for two nodes, which staged nothing at all.",
+      "pins": "\u00a7D7",
+      "expect": [
+        {
+          "check": "node_exited_as_expected"
+        },
+        {
+          "check": "every_declared_input_was_staged"
+        },
+        {
+          "check": "no_undeclared_output"
+        }
+      ]
+    },
+    {
+      "name": "red-sorts-above-amber-and-failures-sort-last",
+      "tier": "host",
+      "evidence": "Measured on the host, 2026-11-23: nodes 06 and 07 import nothing third-party, not even lazily, so this case runs end to end with no image. The hand-written rank order in make_metrics.py's PANEL table and node 06's actual output agree clone for clone across all eight clones, in all three flag modes.",
+      "why": "The documented order is red flags, then exposed liabilities, then amber, then humanness, with unscorable clones last overall. Unit-tested against the sort key; this runs it through node 06 over a synthetic table built to put every tier in play at once.",
+      "pins": "823cce4d",
+      "expect": [
+        {
+          "check": "rank_order_matches_policy"
+        },
+        {
+          "check": "unscorable_clones_sort_last"
+        }
+      ]
+    },
+    {
+      "name": "the-panel-summary-is-arithmetic-over-the-table-it-ships-with",
+      "tier": "host",
+      "evidence": "Measured on the host, 2026-11-23: nodes 06 and 07 import nothing third-party, not even lazily, so this case runs end to end with no image. Node 06 reported 7 scorable of 8, 1 failed, 0 partial and 4 clean clones against a panel hand-built to contain exactly those.",
+      "why": "panel_summary.json is what the report's headline numbers come from. If it disagrees with ranked_panel.csv the reader sees two different panels and has no way to tell which is right. The expected counts are a hand-written column of make_metrics.py's PANEL table, so agreement is not the node agreeing with itself.",
+      "pins": "\u00a7D11",
+      "expect": [
+        {
+          "check": "panel_summary_counts_match_construction"
+        },
+        {
+          "check": "peptide_content_summary_matches_construction"
+        },
+        {
+          "check": "clean_clones_matches_construction"
+        }
+      ]
+    },
+    {
+      "name": "node-06-recounts-a-liability-total-node-01-already-decided",
+      "tier": "host",
+      "evidence": "Measured on the host, 2026-11-23: nodes 06 and 07 import nothing third-party, not even lazily, so this case runs end to end with no image. annotations.csv was given 99 for clone_01 against 5 rows in liabilities.csv. ranked_panel.csv reports 5, and before the fix nothing anywhere mentioned that the two disagreed.",
+      "why": "annotations.csv carries n_liabilities, decided by node 01, and node 06 declares the same column name and fills it by recounting the rows of liabilities.csv. The recount is what reaches the user. This is the repo's standing defect class verbatim -- a node recomputing something an earlier node already decided -- and the fixture holds the two numbers apart so the disagreement cannot be silent.",
+      "pins": "CLAUDE.md: don't re-derive upstream facts; \u00a7D3, \u00a7D10",
+      "expect": [
+        {
+          "check": "liability_total_is_the_recount_not_the_claim"
+        },
+        {
+          "check": "the_recount_disagreement_is_reported",
+          "status": "open"
+        }
+      ]
+    },
+    {
+      "name": "the-shortlist-marks-and-does-not-truncate",
+      "tier": "host",
+      "evidence": "Measured on the host, 2026-11-23: nodes 06 and 07 import nothing third-party, not even lazily, so this case runs end to end with no image. Run at top_n=3 over an eight-clone panel: all eight rows are present and exactly three carry shortlist=yes.",
+      "why": "The README and the node's own docstring both promise that top_n marks a shortlist and drops nothing. A node that truncated instead would look correct on every ranking check and quietly lose the rest of the panel.",
+      "pins": "\u00a7D6",
+      "expect": [
+        {
+          "check": "shortlist_marks_without_truncating"
+        }
+      ]
+    },
+    {
+      "name": "the-flag-counts-win-over-the-flag-colours-and-nothing-says-so",
+      "tier": "host",
+      "evidence": "Measured on the host, 2026-11-23: nodes 06 and 07 import nothing third-party, not even lazily, so this case runs end to end with no image. With n_red=0 and flag_psh_cdr_vicinity=red on clone_05, node 06 ranks it FIRST of eight -- the clone whose flag column reads red is the one at the top of the shortlist. Pre-registered before the run and confirmed.",
+      "why": "flags.csv carries five colour columns AND an n_red/n_amber pair, and node 06 prefers the pair when it is present. So the same file can describe a clone two ways, and the one the rank uses is the one a reader is less likely to look at. The fixture sets them in contradiction and pins which wins.",
+      "pins": "\u00a7D10",
+      "expect": [
+        {
+          "check": "explicit_flag_counts_decide_the_rank"
+        },
+        {
+          "check": "the_colour_disagreement_is_reported",
+          "status": "open"
+        }
+      ]
+    },
+    {
+      "name": "the-flag-colours-are-counted-when-the-counts-are-absent",
+      "tier": "host",
+      "evidence": "Measured on the host, 2026-11-23: nodes 06 and 07 import nothing third-party, not even lazily, so this case runs end to end with no image. The derived and explicit modes produce identical rank orders over the same eight-clone panel.",
+      "why": "The fallback path: with n_red and n_amber empty, node 06 counts the colours instead. Both paths must produce the same rank for the same panel, or the ranking depends on which upstream version wrote flags.csv.",
+      "pins": "\u00a7D5",
+      "expect": [
+        {
+          "check": "flag_colours_counted_when_counts_absent"
+        }
+      ]
+    },
+    {
+      "name": "node-06-joins-on-clone-id-and-honours-its-documented-fallback",
+      "tier": "host",
+      "evidence": "Measured on the host, 2026-11-23: nodes 06 and 07 import nothing third-party, not even lazily, so this case runs end to end with no image. clone_08 has no receptor_type in annotations.csv and Fab in developability.csv, and Fab reaches the output. Clones carrying kept and dropped proposals report only the kept count.",
+      "why": "Node 06 joins seven tables on clone_id and documents one fallback: receptor_type comes from annotations.csv, or from developability.csv when the first is blank. A documented fallback that is never exercised is a sentence, not behaviour. Proposal counting is the other join rule: only verdict=kept rows count, and a node that counted every row would inflate every clone.",
+      "pins": "\u00a7D4",
+      "expect": [
+        {
+          "check": "receptor_type_falls_back_to_developability"
+        },
+        {
+          "check": "proposals_counted_only_when_kept"
+        }
+      ]
+    },
+    {
+      "name": "node-06-passes-extra-columns-through-rather-than-dropping-them",
+      "tier": "host",
+      "evidence": "Measured on the host, 2026-11-23: nodes 06 and 07 import nothing third-party, not even lazily, so this case runs end to end with no image. cdrh1, n_cdr_liabilities and vh_v_identity reach ranked_panel.csv although none of them is in OUTPUT_FIELDS.",
+      "why": "Node 06 joins seven inputs and filters nothing. A column added upstream and not listed in OUTPUT_FIELDS would vanish from the only table a reader sees, silently -- 040's audit_coverage.py exists because exactly that happened there.",
+      "pins": "\u00a7D7",
+      "expect": [
+        {
+          "check": "extra_columns_carried_through"
+        }
+      ]
+    },
+    {
+      "name": "node-06-survives-every-optional-input-being-absent",
+      "tier": "host",
+      "evidence": "Measured on the host, 2026-11-23: nodes 06 and 07 import nothing third-party, not even lazily, so this case runs end to end with no image. With only annotations.csv staged, node 06 exits 0, ranks all three clones, and names each missing file in a WARNING line.",
+      "why": "Six of node 06's seven inputs are optional and it warns rather than stopping. That is the right behaviour and it is also how a staging failure disappears: the run goes green with an empty table. The case asserts both halves -- the run completes AND every absent input is named in the log.",
+      "pins": "\u00a7D1, \u00a7D7",
+      "expect": [
+        {
+          "check": "optional_inputs_absent_are_warned_not_fatal"
+        },
+        {
+          "check": "every_clone_still_ranked"
+        }
+      ]
+    },
+    {
+      "name": "an-empty-annotations-table-stops-the-run",
+      "tier": "host",
+      "evidence": "Measured on the host, 2026-11-23: nodes 06 and 07 import nothing third-party, not even lazily, so this case runs end to end with no image. Node 06 exits non-zero with an ERROR line naming the file.",
+      "why": "A well-formed annotations.csv with a header and no rows. A node that only checked os.path.exists walks straight past it and writes an empty panel, and an empty panel is indistinguishable from a panel of clones that all failed.",
+      "pins": "\u00a7D1",
+      "expect": [
+        {
+          "check": "empty_table_stops_with_a_reason"
+        }
+      ]
+    },
+    {
+      "name": "the-report-renders-every-flag-state-and-both-caveats",
+      "tier": "host",
+      "evidence": "Measured on the host, 2026-11-23: nodes 06 and 07 import nothing third-party, not even lazily, so this case runs end to end with no image. Node 07 ran on node 06's real output and wrote a 41,552-byte report.html carrying structuresState=ok with seven embedded structures.",
+      "why": "The report is the only artifact most readers will open. It must render green, amber and red for all five metrics, show the per-residue error next to any structure-derived number, and carry the TAP-style and humanness-proxy caveats above the table rather than below it. A report that omits a caveat is the single most expensive defect available here.",
+      "pins": "\u00a7D9",
+      "expect": [
+        {
+          "check": "report_renders_all_flag_states"
+        },
+        {
+          "check": "report_carries_the_caveats"
+        },
+        {
+          "check": "report_shows_model_error_beside_structural_metrics"
+        }
+      ]
+    },
+    {
+      "name": "the-report-says-which-of-four-things-a-missing-model-means",
+      "tier": "host",
+      "evidence": "Measured on the host, 2026-11-23: nodes 06 and 07 import nothing third-party, not even lazily, so this case runs end to end with no image. Four runs over the same panel with models staged, absent, empty and present-but-unshortlisted produce structuresState ok, not-staged, staged-empty and none-shortlisted respectively.",
+      "why": "An empty 3D viewer has four causes and they are not the same thing: the models directory never arrived, it arrived empty, it arrived full but no shortlisted clone has one, or everything is fine. The report used to render one sentence that fitted all four, and the warning that should have fired could only fire in the harmless case. Four runs, four states, four distinct notes.",
+      "pins": "\u00a7D1, \u00a7D3, \u00a7D7",
+      "expect": [
+        {
+          "check": "report_states_which_model_state"
+        }
+      ]
+    },
+    {
+      "name": "the-five-flags-have-one-set-of-names",
+      "tier": "host",
+      "scope": "static",
+      "evidence": "audit_coverage.py reports it as its own section, without being told to look for it: flag_psh, flag_ppc and flag_pnc appear in developability.csv while flags.csv, node 06 and node 07 use flag_psh_cdr_vicinity and friends. Confirmed against the source: developability.csv declares flag_total_cdr_length, flag_psh, flag_ppc, flag_pnc, flag_sfvcsp (03-developability/script.py:702-706), while flags.csv declares flag_psh_cdr_vicinity and friends (:719-723), and node 06's FLAG_COLUMNS (06-rank/script.py:29) and node 07's label table (07-report/script.py:55-59) both use the long names. Both files are internally consistent and nothing is silently empty; nothing reads the short names at all.",
+      "why": "Two names for one quantity, in two files from the same node, for five flags. Nothing breaks today, which is why it will survive until someone compares the two files and concludes they are different measurements.",
+      "pins": "\u00a7D10",
+      "expect": [
+        {
+          "check": "flag_column_names_are_one_set",
+          "status": "open"
+        }
+      ]
+    },
     {
       "name": "psh-is-the-constructed-answer",
       "tier": "image",
       "needs": "make_models.py",
       "why": "The whole point of a synthetic model: a handful of residues at hand-chosen separations and exposures, so the CDR-vicinity PSH is arithmetic the suite computes independently. Agreement means node 03's pipeline from PDB to number is intact -- which is a different claim from the formula being TAP's, and that one belongs to control D1.",
-      "pins": "§D2",
+      "pins": "\u00a7D2",
       "expect": [
-        { "check": "psh_matches_construction", "status": "open" },
-        { "check": "vicinity_membership_matches_construction", "status": "open" }
+        {
+          "check": "psh_matches_construction",
+          "status": "open"
+        },
+        {
+          "check": "vicinity_membership_matches_construction",
+          "status": "open"
+        }
       ]
     },
     {
@@ -348,8 +675,13 @@
       "tier": "image",
       "needs": "make_models.py",
       "why": "Exposure is a >= 7.5% relative-ASA test and it decides membership of every sum. One residue placed to land on the boundary is the difference between an inclusive and an exclusive comparison, and no other case can tell them apart.",
-      "pins": "§D8",
-      "expect": [{ "check": "exposure_boundary_is_inclusive", "status": "open" }]
+      "pins": "\u00a7D8",
+      "expect": [
+        {
+          "check": "exposure_boundary_is_inclusive",
+          "status": "open"
+        }
+      ]
     },
     {
       "name": "a-salt-bridge-changes-the-sum-it-is-in",
@@ -357,10 +689,16 @@
       "evidence": "probe_model.py's own arithmetic is confirmed against a hand-built three-residue PDB: LYS1:NZ at the origin and ASP2:OD1 at (3,0,0) is reported as one salt-bridge candidate at exactly 3.0000 A, one residue pair inside 7.5 A by closest atom and one by centroid, with a third residue 20 A away excluded by both. Hand-computed and probe-reported agree on all six facts, so the probe can be used to falsify node 03 rather than only to describe it.",
       "needs": "make_models.py",
       "why": "A K-D pair at 3.0 A is bridged and takes glycine's hydrophobicity and zero charge; the same pair at 3.3 A is not. The two models differ by 0.3 A and must differ in PSH, PPC and PNC. Without this the substitution is only unit-tested against the node's own function.",
-      "pins": "§D2, §D11",
+      "pins": "\u00a7D2, \u00a7D11",
       "expect": [
-        { "check": "salt_bridge_substitution_visible_end_to_end", "status": "open" },
-        { "check": "n_salt_bridges_matches_probe", "status": "open" }
+        {
+          "check": "salt_bridge_substitution_visible_end_to_end",
+          "status": "open"
+        },
+        {
+          "check": "n_salt_bridges_matches_probe",
+          "status": "open"
+        }
       ]
     },
     {
@@ -368,10 +706,16 @@
       "tier": "image",
       "needs": "make_models.py",
       "why": "SFvCSP is (sum of exposed VH charge) x (sum of exposed VL charge), so it is negative exactly when the two chains carry opposite net charge. Swapping which chain is called heavy must leave the value alone and swapping the SIGN of one chain must flip it. If neither changes anything, the sign convention is untested -- which is itself the finding.",
-      "pins": "§D3, §D8",
+      "pins": "\u00a7D3, \u00a7D8",
       "expect": [
-        { "check": "sfvcsp_sign_follows_the_chains", "status": "open" },
-        { "check": "sfvcsp_invariant_under_chain_relabelling", "status": "open" }
+        {
+          "check": "sfvcsp_sign_follows_the_chains",
+          "status": "open"
+        },
+        {
+          "check": "sfvcsp_invariant_under_chain_relabelling",
+          "status": "open"
+        }
       ]
     },
     {
@@ -379,46 +723,12 @@
       "tier": "image",
       "needs": "make_models.py",
       "why": "An empty light chain makes the product 0, which sits inside the green band. Reported as 0 rather than as undefined, every nanobody passes the SFvCSP gate for the worst possible reason.",
-      "pins": "§D6, open item 9",
-      "expect": [{ "check": "sfvcsp_undefined_for_nanobody", "status": "open" }]
-    },
-    {
-      "name": "the-five-flags-have-one-set-of-names",
-      "tier": "host",
-      "evidence": "audit_coverage.py reports it as its own section, without being told to look for it: flag_psh, flag_ppc and flag_pnc appear in developability.csv while flags.csv, node 06 and node 07 use flag_psh_cdr_vicinity and friends. Confirmed against the source: developability.csv declares flag_total_cdr_length, flag_psh, flag_ppc, flag_pnc, flag_sfvcsp (03-developability/script.py:702-706), while flags.csv declares flag_psh_cdr_vicinity and friends (:719-723), and node 06's FLAG_COLUMNS (06-rank/script.py:29) and node 07's label table (07-report/script.py:55-59) both use the long names. Both files are internally consistent and nothing is silently empty; nothing reads the short names at all.",
-      "why": "Two names for one quantity, in two files from the same node, for five flags. Nothing breaks today, which is why it will survive until someone compares the two files and concludes they are different measurements.",
-      "pins": "§D10",
-      "expect": [{ "check": "flag_column_names_are_one_set", "status": "open" }]
-    },
-    {
-      "name": "red-sorts-above-amber-and-failures-sort-last",
-      "tier": "image",
-      "needs": "make_metrics.py",
-      "why": "The documented order is red flags, then exposed liabilities, then amber, then humanness, with unscorable clones last overall. Unit-tested against the sort key; this runs it through node 06 over a synthetic table built to put every tier in play at once.",
-      "pins": "823cce4d",
+      "pins": "\u00a7D6, open item 9",
       "expect": [
-        { "check": "rank_order_matches_policy", "status": "open" },
-        { "check": "unscorable_clones_sort_last", "status": "open" }
-      ]
-    },
-    {
-      "name": "node-06-passes-extra-columns-through-rather-than-dropping-them",
-      "tier": "image",
-      "needs": "make_metrics.py",
-      "why": "Node 06 joins seven inputs and filters nothing. A column added upstream and not listed in OUTPUT_FIELDS would vanish from the only table a reader sees, silently -- 040's audit_coverage.py exists because exactly that happened there.",
-      "pins": "§D7",
-      "expect": [{ "check": "extra_columns_carried_through", "status": "open" }]
-    },
-    {
-      "name": "the-report-renders-every-flag-state-and-both-caveats",
-      "tier": "image",
-      "needs": "make_metrics.py",
-      "why": "The report is the only artifact most readers will open. It must render green, amber and red for all five metrics, show the per-residue error next to any structure-derived number, and carry the TAP-style and humanness-proxy caveats above the table rather than below it. A report that omits a caveat is the single most expensive defect available here.",
-      "pins": "§D9",
-      "expect": [
-        { "check": "report_renders_all_flag_states", "status": "open" },
-        { "check": "report_carries_the_caveats", "status": "open" },
-        { "check": "report_shows_model_error_beside_structural_metrics", "status": "open" }
+        {
+          "check": "sfvcsp_undefined_for_nanobody",
+          "status": "open"
+        }
       ]
     },
     {
@@ -426,12 +736,18 @@
       "tier": "image",
       "needs": "make_metrics.py",
       "why": "--dry-run is how the suite reaches nodes 06 and 07 without loading AbLang2. A dry run that resolved a different scan_region than the real path would make every downstream case test a configuration that never runs.",
-      "pins": "§D1",
-      "params": { "PARAM_SCAN_REGION": "cdrh3" },
-      "expect": [{ "check": "dry_run_resolves_the_real_settings", "status": "open" }]
+      "pins": "\u00a7D1",
+      "params": {
+        "PARAM_SCAN_REGION": "cdrh3"
+      },
+      "expect": [
+        {
+          "check": "dry_run_resolves_the_real_settings",
+          "status": "open"
+        }
+      ]
     }
   ],
-
   "_controls_comment": "Gate B. These are the controls that can falsify the triage rather than the plumbing, and they are pre-registered in antibody_triage_pipeline.md's Verification plan in increasing strength. Each records its measured numbers into tests/reference/gate-b-controls.md with a verdict of MET, NOT MET or NOT INTERPRETABLE. None has been run.",
   "controls": [
     {
@@ -440,8 +756,13 @@
       "name": "promb's documented VH returns its published peptide content",
       "status": "open",
       "why": "The only number in the whole workflow with an externally fixed expected value: 0.7142857142857143. Everything else is checked against a construction or against ourselves. A humanness database that baked empty, or at the wrong peptide length, produces a plausible-looking score for every clone and this is the only thing that would notice.",
-      "pins": "open item 3, §D2",
-      "record": ["peptide_content", "humanness_db", "peptide_length", "promb version"]
+      "pins": "open item 3, \u00a7D2",
+      "record": [
+        "peptide_content",
+        "humanness_db",
+        "peptide_length",
+        "promb version"
+      ]
     },
     {
       "id": "H2",
@@ -450,8 +771,13 @@
       "status": "open",
       "blocked_on": "Choosing antibodies whose IMGT CDR boundaries are published per-residue, and recording the source per clone as fixture evidence. Until then the numbering is only checked for self-consistency.",
       "why": "Node 01 decides the boundaries every later node reads. If the scheme is misapplied, every CDR-vicinity metric is computed over the wrong residues and nothing anywhere disagrees.",
-      "pins": "open item 5, §D3",
-      "record": ["chain types", "per-CDR boundaries under imgt", "germline assignment", "source for each"]
+      "pins": "open item 5, \u00a7D3",
+      "record": [
+        "chain types",
+        "per-CDR boundaries under imgt",
+        "germline assignment",
+        "source for each"
+      ]
     },
     {
       "id": "H3",
@@ -459,8 +785,11 @@
       "name": "every guard shown refusing, and three shown accepting",
       "status": "open",
       "why": "46 fail() paths, none asserted. This is the control that turns the rejections section above from a plan into a measurement, and the accept counter-cases are what stop it being satisfied by a node that refuses everything.",
-      "pins": "§D5",
-      "record": ["exit status and reason for each refusal", "exit status for each counter-case"]
+      "pins": "\u00a7D5",
+      "record": [
+        "exit status and reason for each refusal",
+        "exit status for each counter-case"
+      ]
     },
     {
       "id": "M1",
@@ -470,7 +799,12 @@
       "blocked_on": "Solved antibody structures that are not in this repo. Either commit a few Fv coordinate files with their provenance, or fetch them on the control host, which needs the egress decision made explicitly.",
       "why": "Catches a broken weights bake or a numbering handoff that silently mismatched. Explicitly NOT a validation of ImmuneBuilder's model: a pass says the bake is intact, nothing more.",
       "pins": "open item 4",
-      "record": ["per-antibody CDR-H3 RMSD", "panel mean", "ImmuneBuilder version", "refine_structures setting"]
+      "record": [
+        "per-antibody CDR-H3 RMSD",
+        "panel mean",
+        "ImmuneBuilder version",
+        "refine_structures setting"
+      ]
     },
     {
       "id": "D1",
@@ -479,13 +813,20 @@
       "status": "open",
       "blocked_on": "A panel of clinical-stage antibodies. Plan: derive it from the TAP paper's own clinical-stage set and Thera-SAbDab, recording each sequence's provenance as evidence. If the paper's exact set is not recoverable, this stays open and says so.",
       "why": "THE gate. We normalise whole-residue relative ASA against Tien et al.; TAP normalises side-chain relative ASA against Yang, Zhu and Blundell. That deviation is documented and its size has never been measured. A large offset means the Table 2 thresholds do not transfer, and the honest response is to remove the bands and ship 039 as a reporter -- not to adjust the thresholds until they agree.",
-      "pins": "open item 2, open item 6, §D2",
+      "pins": "open item 2, open item 6, \u00a7D2",
       "verdicts": {
         "MET": "panel mean within 1 SD of 123.30, and the offset recorded",
         "NOT MET": "panel mean beyond 3 SD; the bands come out and the README says why",
         "NOT INTERPRETABLE": "fewer clones than can estimate a mean against a 16.60 SD -- which is the expected result on the bundled two-clone panel, and is a verdict on the control, not on node 03"
       },
-      "record": ["per-clone PSH", "panel mean", "offset from 123.30 in SD", "n clones", "biotite version", "probe radius and point count"]
+      "record": [
+        "per-clone PSH",
+        "panel mean",
+        "offset from 123.30 in SD",
+        "n clones",
+        "biotite version",
+        "probe radius and point count"
+      ]
     },
     {
       "id": "D2",
@@ -494,8 +835,12 @@
       "status": "open",
       "blocked_on": "Same panel as D1.",
       "why": "The positive-and-negative pair. If a clinical-stage antibody and a variant deliberately loaded with sequons, free cysteines and a charge patch do not separate, the triage does not triage and 039 does not merge as a gate.",
-      "pins": "§D6",
-      "record": ["flag direction per metric for both", "which metrics separated", "the separation margin where the metric is continuous"]
+      "pins": "\u00a7D6",
+      "record": [
+        "flag direction per metric for both",
+        "which metrics separated",
+        "the separation margin where the metric is continuous"
+      ]
     },
     {
       "id": "D3",
@@ -503,8 +848,11 @@
       "name": "no degenerate construct comes out green on any metric",
       "status": "open",
       "why": "040 measured 115 alanines scoring 95.81 on plddt_binder -- past its threshold and above the real design -- so that metric may reject but never admit. Poly-alanine, poly-glutamate and a scrambled CDR get asked the same question of all five metrics here. Any metric that admits a degenerate is recorded as measured-but-not-gating, in the README, beside its number.",
-      "pins": "§D6",
-      "record": ["all five metrics and flags for each of the three constructs", "which metrics admitted one"]
+      "pins": "\u00a7D6",
+      "record": [
+        "all five metrics and flags for each of the three constructs",
+        "which metrics admitted one"
+      ]
     },
     {
       "id": "D4",
@@ -513,8 +861,11 @@
       "status": "open",
       "blocked_on": "Published TAP web-server output for specific antibodies. The server is not scriptable from here and its output cannot be derived from the paper, so this needs output someone has already published or run.",
       "why": "The only direct comparison against the thing we reimplemented. Green-versus-red disagreement is a bug in our reimplementation. Amber-band disagreement is EXPECTED and gets documented rather than fixed -- it is where a small calibration offset shows up first and matters least.",
-      "pins": "open item 7, §D2",
-      "record": ["per-antibody per-metric flag from both", "every disagreement classified as green-vs-red or amber-band"]
+      "pins": "open item 7, \u00a7D2",
+      "record": [
+        "per-antibody per-metric flag from both",
+        "every disagreement classified as green-vs-red or amber-band"
+      ]
     },
     {
       "id": "R1",
@@ -522,10 +873,14 @@
       "name": "a panel survives one unnumberable clone, end to end on CPU",
       "status": "open",
       "why": "The Gate A fixture covers node 01. This runs all seven nodes and confirms the failure stays isolated the whole way to the report, and records the wall clock per node so the README's cost claim is a measurement rather than an estimate. If the measurement disagrees with the claim, the claim is corrected or deleted.",
-      "pins": "open item 10, open item 11, §D12",
-      "record": ["wall clock per node", "n clones", "the failed clone's recorded reason", "that every declared output exists"]
+      "pins": "open item 10, open item 11, \u00a7D12",
+      "record": [
+        "wall clock per node",
+        "n clones",
+        "the failed clone's recorded reason",
+        "that every declared output exists"
+      ]
     }
   ],
-
   "_harness_comment": "Every 'image' and 'control' entry runs each node in the antibody-triage image with --network none: nothing in this suite may reach the internet, so a node that quietly wants it fails here rather than succeeding for a reason nobody records. Each node's exit code goes to <tag>.rc and its output to <tag>.log, both read by check_fixtures.py -- which is what lets the checker tell 'this node produced nothing' from 'this node was never reached'. The 'setup' field on a rejection names a mutation the harness applies to the staged input; the 'needs' field names a generator or probe that does not exist yet."
 }

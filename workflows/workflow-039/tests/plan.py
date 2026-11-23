@@ -58,8 +58,12 @@ def main():
     payload = load()
 
     if what == "sections":
-        for section in RUNNABLE:
-            print(section)
+        # Every section, with whether the fixture driver runs it -- not only the runnable
+        # ones. A command called `sections` that printed four of five would hide the
+        # `controls` section from anyone who used it to find out what the suite covers,
+        # which is the absence-that-reports-nothing class the suite is about.
+        for section in SECTIONS:
+            print(f"{section}\t{'driver' if section in RUNNABLE else 'controls-only'}")
         return 0
 
     if what == "checks":
