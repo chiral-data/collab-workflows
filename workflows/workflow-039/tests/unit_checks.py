@@ -530,17 +530,98 @@ def test_rank(rank):
     check("to_float parses numbers", rank.to_float("1.5"), 1.5)
 
 
+
+# --------------------------------------------------------- nodes 03 and 07: missing models
+
+
+def test_missing_models(dev, report):
+    print("\n== nodes 03 and 07: what a missing models directory is called ==")
+
+    # A message that fits every cause distinguishes none of them. Node 07's guard used to
+    # require models to be PRESENT before warning, so the one state that mattered -- the
+    # directory never staged -- was the one it stayed silent for (§D1).
+    begin_unit("unit_missing_models_is_diagnosed")
+
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        absent = os.path.join(tmp, "nothing-here")
+        empty = os.path.join(tmp, "empty")
+        os.makedirs(empty)
+
+        state, reason, warning = dev.classify_models(absent)
+        check("node 03 names an unstaged directory as not-staged", state, "not-staged")
+        check(
+            "and does not blame node 02 for it",
+            "node 02's output did not reach this node" in reason,
+            True,
+        )
+        check("and warns", bool(warning), True)
+
+        state, reason, warning = dev.classify_models(empty)
+        check("node 03 calls a present directory staged", state, "staged")
+        check(
+            "and then the reason is about this clone",
+            "for this clone" in reason,
+            True,
+        )
+        check("and does not warn", warning, None)
+
+        # Node 07's four states. The two middle ones are the pair the old guard conflated.
+        state, note, warning = report.classify_models(absent, 0, 0)
+        check("node 07: absent directory is not-staged", state, "not-staged")
+        check(
+            "and the page says it is a wiring problem",
+            "wiring problem" in note,
+            True,
+        )
+        check("and it warns", bool(warning), True)
+
+        state, note, warning = report.classify_models(empty, 0, 0)
+        check("node 07: staged but empty is its own state", state, "staged-empty")
+        check("and the page says node 02 modelled nothing", "produced no model" in note, True)
+
+        state, note, warning = report.classify_models(empty, 3, 0)
+        check("node 07: staged with none shortlisted is its own state",
+              state, "none-shortlisted")
+        check(
+            "and the page says it is about the shortlist, not node 02",
+            "none belongs to a shortlisted clone" in note,
+            True,
+        )
+
+        state, note, warning = report.classify_models(empty, 3, 2)
+        check("node 07: models embedded is ok", state, "ok")
+        check("and there is nothing to say", (note, warning), (None, None))
+
+        # The regression the old guard was: three distinct causes, one message.
+        states = {
+            report.classify_models(absent, 0, 0)[0],
+            report.classify_models(empty, 0, 0)[0],
+            report.classify_models(empty, 3, 0)[0],
+        }
+        check("the three empty-viewer causes have three different names", len(states), 3)
+        notes = {
+            report.classify_models(absent, 0, 0)[1],
+            report.classify_models(empty, 0, 0)[1],
+            report.classify_models(empty, 3, 0)[1],
+        }
+        check("and three different sentences on the page", len(notes), 3)
+
+
 def main():
     install_fake_biopython()
     annotate = load("01-annotate", "wf039_annotate")
     dev = load("03-developability", "wf039_developability")
     scan = load("05-mutate-scan", "wf039_scan")
     rank = load("06-rank", "wf039_rank")
+    report = load("07-report", "wf039_report")
 
     test_annotate(annotate)
     test_developability(dev)
     test_mutate_scan(scan)
     test_rank(rank)
+    test_missing_models(dev, report)
 
     # The unit names fixtures.json expects. A name here with no unit is a check that was
     # never written; a unit here with no name is one that drifted out of the fixtures. Both

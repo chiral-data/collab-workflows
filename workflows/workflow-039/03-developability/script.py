@@ -122,6 +122,28 @@ def fail(message):
     sys.exit(1)
 
 
+
+def classify_models(models_dir):
+    """Why a model is missing: (state, the per-clone reason, a warning or None).
+
+    "no model from node 02" blamed node 02 for both reasons a model can be absent, and one of
+    them is not node 02's fault. If Silva never staged the directory -- the basename trap 038
+    measured, which this workflow's own declarations used to invite -- then node 02 did its
+    job and the recorded reason pointed at the wrong node, on every clone at once. Recording
+    which path was taken is the rule CLAUDE.md states for exactly this case (§D3).
+
+    A free function so both states can be exercised without staging a tree.
+    """
+    if not os.path.isdir(models_dir):
+        return (
+            "not-staged",
+            "no models directory was staged; node 02's output did not reach this node",
+            f"{models_dir} does not exist. Node 02 declares 'models' and this node reads "
+            "it, so if node 02 ran this is a staging failure rather than a modelling one.",
+        )
+    return "staged", "no model from node 02 for this clone", None
+
+
 def warn(message):
     print(f"WARNING: {message}", flush=True)
 
@@ -432,10 +454,21 @@ def main():
     rows, detail, flag_rows, failures = [], {}, [], []
     psh_values = []
 
+    # Which of the two reasons a model can be missing, decided once rather than per clone.
+    # "no model from node 02" blamed node 02 for both, and one of them is not node 02's
+    # fault: if Silva never staged the directory -- the basename trap 038 measured, which
+    # this workflow's own job.toml declarations used to invite -- then node 02 did its job
+    # and the reason pointed at the wrong node. Recording which path was taken is the rule
+    # CLAUDE.md states for exactly this (§D3).
+    models_state, missing_reason, warning = classify_models("./inputs/models")
+    if warning:
+        warn(warning)
+    print(f"Models directory: {models_state}", flush=True)
+
     for clone_id, record in clones.items():
         path = f"./inputs/models/{clone_id}.pdb"
         if not os.path.exists(path):
-            failures.append({"clone_id": clone_id, "reason": "no model from node 02"})
+            failures.append({"clone_id": clone_id, "reason": missing_reason})
             continue
 
         try:
@@ -743,6 +776,7 @@ def main():
         )
 
     payload = {
+        "models_state": models_state,
         "implementation": implementation,
         "calibration": {**calibration, "panel_psh_offset": offset_note},
         "clones": detail,
@@ -769,6 +803,13 @@ def main():
         fail(
             f"No clone could be scored ({len(failures)} failure(s)). See developability.csv "
             "for the per-clone reasons."
+            + (
+                " The models directory was never staged, so this is a pipeline wiring "
+                "problem and not an absence of models: check that node 02 declares "
+                "'models' as an output and that this node declares it as an input."
+                if models_state == "not-staged"
+                else ""
+            )
         )
 
     print(f"Scored {len(detail)} clone(s); {len(failures)} failure(s)", flush=True)

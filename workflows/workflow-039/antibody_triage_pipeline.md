@@ -571,7 +571,7 @@ salt-bridge detection, flag boundary conditions at every Table 2 threshold, and 
 order. Run with `python3 -I tests/unit_checks.py`, which reports them as the eleven units
 `fixtures.json` names and reads that list out of the file rather than restating it.
 
-Those 95 checks are necessary and they are **not a gate**, for a reason worth stating plainly:
+Those 112 checks are necessary and they are **not a gate**, for a reason worth stating plainly:
 they build residues in memory and call node 03's own functions on them, so they share every
 assumption with the code under test (§D11). Not one of them would notice a wrong file format,
 a mis-staged input, or a model whose residues were renumbered on the way in. Moving them under

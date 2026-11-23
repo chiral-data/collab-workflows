@@ -28,7 +28,7 @@
     "everything passes every refusal test (§D5)."
   ],
 
-  "_unit_comment": "No input file, only the node code and the suite. These 95 checks live in tests/unit_checks.py, grouped into the units named below; the file reads this list out of this one rather than restating it, so a check that drifts out of every unit is reported instead of being lost. They are necessary and they are NOT a gate: they call the nodes' own functions on in-memory residues, so they share every assumption with the code under test (§D11).",
+  "_unit_comment": "No input file, only the node code and the suite. These 112 checks live in tests/unit_checks.py, grouped into the units named below; the file reads this list out of this one rather than restating it, so a check that drifts out of every unit is reported instead of being lost. They are necessary and they are NOT a gate: they call the nodes' own functions on in-memory residues, so they share every assumption with the code under test (§D11).",
   "unit": [
     {
       "name": "cdr-and-anchor-borders-come-from-the-tables",
@@ -102,6 +102,14 @@
       "why": "Red flags, then exposed liabilities, then amber, then humanness, with failures last overall. The documented policy and the sort key have to be the same thing; they were not, and the unit tests caught which one was wrong.",
       "pins": "823cce4d",
       "expect": [{ "check": "unit_rank_order", "status": "open" }]
+    },
+    {
+      "name": "a-missing-models-directory-is-diagnosed-not-guessed",
+      "tier": "host",
+      "evidence": "Measured on both nodes' classify_models(): node 03 returns not-staged for an absent directory with a reason that does not blame node 02, and staged for a present one with a per-clone reason. Node 07 returns four distinct states for absent / staged-empty / staged-but-none-shortlisted / ok, with three different sentences for the three causes of an empty viewer -- where the previous guard emitted one sentence for all three and nothing at all for the first.",
+      "why": "Node 07's warning used to be guarded by glob(\"./inputs/models/*.pdb\"), so it could only fire when models WERE present and none was shortlisted, which is the harmless case. With no models staged the glob was empty, nothing was warned, and the report rendered complete with an empty viewer. Node 03 meanwhile recorded \"no model from node 02\" for both causes, blaming node 02 for a staging failure that was not its fault -- on every clone at once.",
+      "pins": "§D1, §D3, §D7",
+      "expect": [{ "check": "unit_missing_models_is_diagnosed" }]
     },
     {
       "name": "the-calibration-judge-can-never-skip-itself",

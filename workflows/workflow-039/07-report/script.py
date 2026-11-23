@@ -65,6 +65,49 @@ def fail(message):
     sys.exit(1)
 
 
+
+def classify_models(models_dir, n_staged, n_embedded):
+    """Which of four states the models input is in: (state, note for the page, warning).
+
+    Four states, and they are not the same thing. The guard this replaced required
+    glob("./inputs/models/*.pdb") to be non-empty BEFORE warning, so it could only fire when
+    models were present and none was shortlisted -- the harmless case -- and stayed silent in
+    the one that matters: a models directory that never arrived at all. 038 lost an alignment
+    directory to a declaration Silva matched by basename and the run went green; a report
+    rendering an empty viewer without saying why is how that would have looked here (§D1,
+    §D7).
+
+    The state is returned rather than inferred at the point of use, and carried into the
+    page, so the report says which of the four happened instead of one sentence that fits all
+    of them (§D3). It is a free function so it can be exercised in all four states without
+    staging a tree, which is the only reason the fix is verifiable at all.
+    """
+    if not os.path.isdir(models_dir):
+        return (
+            "not-staged",
+            "No models directory was staged. Node 02's output never reached this node, so "
+            "this is a pipeline wiring problem, not an absence of models.",
+            f"{models_dir} does not exist. Node 02 declares 'models' and this node reads "
+            "it; if node 02 ran, this is a staging failure and no structure-derived number "
+            "in this report came from a model.",
+        )
+    if not n_staged:
+        return (
+            "staged-empty",
+            "The models directory was staged and is empty: node 02 produced no model for "
+            "any clone.",
+            f"{models_dir} is staged but holds no .pdb; node 02 modelled nothing.",
+        )
+    if not n_embedded:
+        return (
+            "none-shortlisted",
+            f"{n_staged} model(s) were staged, but none belongs to a shortlisted clone.",
+            f"{n_staged} model(s) staged and none shortlisted; the 3D viewer will be empty. "
+            "This is about the shortlist, not about node 02.",
+        )
+    return "ok", None, None
+
+
 def warn(message):
     print(f"WARNING: {message}", flush=True)
 
@@ -120,8 +163,26 @@ def main():
         if os.path.exists(path):
             with open(path) as handle:
                 structures[row["clone_id"]] = handle.read()
-    if not structures and glob.glob("./inputs/models/*.pdb"):
-        warn("No shortlisted clone had a model file; the 3D viewer will be empty.")
+    # Four states, and they are not the same thing. The guard here used to require
+    # glob("./inputs/models/*.pdb") to be non-empty BEFORE warning, so it could only fire
+    # when models were present and none was shortlisted -- the harmless case -- and stayed
+    # silent in the one that matters: a models directory that never arrived at all. 038 lost
+    # an alignment directory to a declaration Silva matched by basename and the run went
+    # green; a report rendering an empty viewer without saying why is how that would have
+    # looked here (§D1, §D7).
+    #
+    # The state is recorded rather than inferred, and carried into the report, so the page
+    # says which of the four happened instead of one sentence that fits all of them (§D3).
+    staged = sorted(glob.glob("./inputs/models/*.pdb"))
+    structures_state, structures_note, warning = classify_models(
+        "./inputs/models", len(staged), len(structures)
+    )
+    if warning:
+        warn(warning)
+    print(
+        f"Models: {structures_state} ({len(staged)} staged, {len(structures)} embedded)",
+        flush=True,
+    )
 
     # Per-clone CDR and flagged-residue positions for the viewer.
     viewer_annotations = {}
@@ -197,6 +258,8 @@ def main():
         "pshRows": psh_rows,
         "humannessRows": humanness_rows,
         "structures": structures,
+        "structuresState": structures_state,
+        "structuresNote": structures_note,
         "viewerAnnotations": viewer_annotations,
         "proposals": kept_proposals[:200],
         "droppedProposals": dropped_proposals[:200],
@@ -679,8 +742,13 @@ function renderViewer() {{
   const select = document.getElementById('cloneSelect');
   const ids = Object.keys(DATA.structures);
   if (!ids.length) {{
+    // The note says WHICH of the four states this is. One sentence that fits a staging
+    // failure and an empty panel equally is the thing this replaced.
+    const note = DATA.structuresNote || 'No structures were available for the shortlist.';
+    const severe = DATA.structuresState === 'not-staged';
     document.getElementById('viewer').innerHTML =
-      '<p class="small-muted p-3">No structures were available for the shortlist.</p>';
+      '<p class="' + (severe ? 'p-3 mb-0 fw-semibold' : 'small-muted p-3') + '">'
+      + (severe ? '\u26a0 ' : '') + note + '</p>';
     select.disabled = true;
     return;
   }}

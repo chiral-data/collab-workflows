@@ -1,7 +1,7 @@
 # workflow-039 test suite — plan and merge gate
 
 **Status: the `unit` section runs. Nothing else does.** `fixtures.json` beside this file holds
-48 cases and names 42 checks, of which the 12 `unit_*` checks are implemented in
+49 cases and names 43 checks, of which the 13 host-tier checks are implemented in
 `unit_checks.py` and the other 30 are not. Every expectation still carries `"status": "open"`,
 because the harness that stages a tree and judges it does not exist yet. This document and
 that file are the **acceptance criteria** for workflow-039; the defect classes in
@@ -11,7 +11,7 @@ from, and its *Verification plan* is where the Gate B controls are pre-registere
 ## Why this exists
 
 Nothing in workflow-039 has ever been run. Seven nodes, 2,400 lines of Python, and the only
-test is `tests/unit_checks.py` — 95 checks that pass today and that **share every assumption
+test was a flat script of 95 assertions that passed, and that **share every assumption
 with the code they test**. They build residues in memory and call node 03's own functions on
 them. Not one of them would notice a wrong file format, a mis-staged input, or a model whose
 residues were renumbered on the way in.
@@ -29,12 +29,21 @@ than running, which is the argument for this suite in one line:
   enforces it — the auditor gained a `BASENAME TRAP` check so the shape cannot come back
   (§D7).
 
-  Node 03 would have failed loudly on this, with a reason blaming node 02 for a staging
-  problem. **Node 07 would not have.** Its "the 3D viewer will be empty" warning is guarded by
-  `glob.glob("./inputs/models/*.pdb")`, so it can only fire when models *are* present and none
-  matched a shortlisted clone — the benign case. In the case that matters, no models staged at
-  all, the glob is empty, nothing is warned, and the report renders complete with an empty
-  viewer (§D1).
+- **Two nodes blamed the wrong thing for a missing model — now fixed.** Tracing what the port
+  defect would have done found a second one. Node 03 recorded `"no model from node 02"` for
+  both reasons a model can be absent, so a staging failure was reported as node 02's fault, on
+  every clone at once. Node 07 was worse: its "the 3D viewer will be empty" warning was guarded
+  by `glob.glob("./inputs/models/*.pdb")`, so it could fire only when models *were* present and
+  none matched a shortlisted clone — the benign case — and in the case that mattered, no models
+  staged at all, the glob was empty, nothing was warned, and the report rendered complete with
+  an empty viewer (§D1, §D3).
+
+  Both now classify the state and report which one it is: node 03 distinguishes `not-staged`
+  from `staged` and records it in `developability.json`; node 07 distinguishes four states and
+  carries the sentence into the page, so the report says *why* the viewer is empty rather than
+  one sentence that fits every cause. `unit_missing_models_is_diagnosed` enforces it — 17
+  checks over all six states, including the regression directly: the three causes of an empty
+  viewer must have three different names and three different sentences.
 - **Five flags have two sets of names.** `developability.csv` declares `flag_psh`,
   `flag_ppc`, `flag_pnc`; `flags.csv`, node 06 and node 07 all use
   `flag_psh_cdr_vicinity` and friends. Both files are internally consistent, nothing is
@@ -72,7 +81,8 @@ stronger than either of theirs, and there is no excuse available for it not bein
 
 The node logic that needs no input file: border tables, motif scanning, the charge table,
 the [1,2] normalisation, pair sums on a hand-built geometry, every Table 2 boundary, the
-ranking order. These are today's 95 checks, moved under the suite as `unit_checks.py`.
+ranking order. These are the original 95 checks, moved under the suite as `unit_checks.py`,
+plus the 17 that a fix in this suite's own history added — 112 in 12 units.
 
 A Tier 1 run **is not the gate** and says so in its own banner.
 
@@ -179,7 +189,7 @@ Four files, and the split is the design:
 |---|---|
 | `fixtures.json` | what each case is, what it needs, and what must come out of it |
 | `plan.py` | turns `fixtures.json` into a TSV run plan, so no driver holds a second copy of the case list. A case added to `fixtures.json` is run by the driver with no change to the driver. **Built** |
-| `unit_checks.py` | the `unit` section: 95 checks in 11 units, reporting `{unit: {status, detail}}` so a failure lands in the same table as everything else. **Built** |
+| `unit_checks.py` | the `unit` section: 112 checks in 12 units, reporting `{unit: {status, detail}}` so a failure lands in the same table as everything else. **Built** |
 | `probe_panel.py` | measures a panel CSV or FASTA with its own reader. **Built** |
 | `probe_model.py` | measures a PDB off the fixed columns, with its own distance arithmetic. **Built** |
 | `audit_ports.py` | every node's declared ports against the paths its code touches, plus 038's basename trap. Ported from 040. **Built, and clean** |
@@ -203,7 +213,8 @@ FASTA by hand; `probe_model.py` parses `ATOM` records off the fixed columns by h
 biotite, no Biopython, no ANARCI, no `csv`, no numpy, and nothing imported from any node. A
 measurement taken through the code's own parser shares the code's own bugs and agrees with it
 for the wrong reason (§D11) — this is the one rule 038 credits its whole suite to, and it is
-exactly what the 95 unit checks do not do.
+exactly what the unit checks do not do, the 17 added in this suite's own history
+included.
 
 With a CSV the risk is not that `csv` is buggy. It is that node 01 makes four interpretive
 decisions on the way in and reusing its reader would reuse all four: which column is the heavy
@@ -248,13 +259,13 @@ exist yet, so an entry that cannot run says so rather than silently passing.
 
 | section | cases | tier | implemented |
 |---|---|---|---|
-| `unit` | 11 | host | 11 of 12 checks; `unit_judge_is_never_skipped` waits on the judge |
+| `unit` | 12 | host | 12 of 13 checks; `unit_judge_is_never_skipped` waits on the judge |
 | `fixtures` | 7 | image | none |
 | `rejections` | 11 | image | none |
 | `downstream` | 10 | image, 1 host | none |
 | `controls` | 9 | control | none |
 
-48 cases naming 42 distinct checks, **12 implemented**. Read these off the file rather than
+49 cases naming 43 distinct checks, **13 implemented**. Read these off the file rather than
 trusting the table — 040's had drifted by three while the suite grew, which is the ordinary
 fate of a count kept by hand:
 
@@ -267,9 +278,10 @@ print({k: len(v) for k, v in d.items() if isinstance(v, list) and not k.startswi
 
 | | |
 |---|---|
-| cases | 48 named, **11 runnable** (the `unit` section) |
-| checks | 42 named, **12 implemented**, 11 passing and 1 a recorded gap |
-| `unit` section | **95 checks in 11 units, 95 pass, 1 unit a gap**, measured on the host |
+| cases | 49 named, **12 runnable** (the `unit` section) |
+| checks | 43 named, **13 implemented**, 12 passing and 1 a recorded gap |
+| expectations | 44 still `"status": "open"`, **1 enforced** — the first one a fix closed |
+| `unit` section | **112 checks in 12 units, 112 pass, 1 unit a gap**, measured on the host |
 | falsification | not built |
 | Gate A on the host | **not met** — nothing stages a tree yet |
 | Gate A in the image | **not met** — and the image has never been built |
@@ -296,8 +308,12 @@ Four things have actually been measured:
 Expectations marked `"status": "open"` in `fixtures.json` report as `GAP` and do not fail the
 run. They are real, reproduced, and not yet fixed.
 
-**Everything is open today, because nothing runs.** That is the honest state of a suite at its
-spec commit and it is not a gap in the usual sense — it is the plan. The gaps worth naming
+**44 of the 45 expectations are open, because the harness that would run them does not exist.**
+That is close to the honest state of a suite at its spec commit, and it is not a gap in the
+usual sense — it is the plan. The exception is the one expectation a fix has closed:
+`unit_missing_models_is_diagnosed` carries no `status`, so the suite enforces it and a
+regression shows up as `FAIL` rather than as silence. That is the mechanism working, and the
+count is here so the ratio has to move. The gaps worth naming
 separately are the ones that will still be open after the harness exists:
 
 - **Five of the nine Gate B controls are blocked on reference data this repo does not have.**
@@ -316,9 +332,6 @@ separately are the ones that will still be open after the harness exists:
   quietly. Each one eventually gets a check or an entry in that file's `ASSERTED_INDIRECTLY`
   table saying what covers it; in 040 a column sat in this list unnoticed through a whole
   phase of work.
-- **Node 07's empty-viewer warning cannot fire in the case that matters.** Found while fixing
-  the port declarations and not yet fixed, because it is a behaviour change and belongs in its
-  own commit with its own doc edits.
 - **Provenance is thin.** Node 03 records `implementation` and `calibration` blocks; node 01
   records `motif_source`. That is two provenance fields against workflow-040's fifteen. Where
   these nodes take a fallback, most of them do not record that they did (§D3), and the

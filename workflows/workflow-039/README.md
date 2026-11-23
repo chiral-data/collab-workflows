@@ -17,7 +17,7 @@ tags: [antibody-engineering, developability, antibody-numbering, structure-predi
 
 > **Status: implemented, never executed. Does not meet its own merge gate.** All seven nodes
 > are written and their dependency-free logic is unit-tested (`python3 -I
-> tests/unit_checks.py`, 95 checks in 11 units), but the image has not been built and no node has been run against the real
+> tests/unit_checks.py`, 112 checks in 12 units), but the image has not been built and no node has been run against the real
 > tools — so no number in this workflow has been produced by running it.
 >
 > The acceptance criteria now exist in writing: [tests/README.md](tests/README.md) holds the
@@ -447,7 +447,7 @@ ranking order:
 python3 -I workflows/workflow-039/tests/unit_checks.py
 ```
 
-95 checks, no third-party imports. They catch the arithmetic and the boundary conditions, which
+112 checks, no third-party imports. They catch the arithmetic and the boundary conditions, which
 is where a reimplementation of someone else's published metric goes wrong quietly.
 
 They are **not a gate**, and the reason is worth being direct about: they build residues in
