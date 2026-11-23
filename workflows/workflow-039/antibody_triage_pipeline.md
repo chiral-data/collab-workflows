@@ -563,12 +563,13 @@ and that pass found two defects in the judge (§D13).
 `tests/fixtures.json` are a plan, and every expectation in them carries `"status": "open"`
 until the harness that enforces it exists.
 
-**Done:** every script byte-compiles, and `tests/test_logic.py` covers the dependency-free
+**Done:** every script byte-compiles, and `tests/unit_checks.py` covers the dependency-free
 logic — CDR/anchor derivation from the border tables, liability motif scanning (including the
 unpaired-cysteine rule and position reporting), hydrophobicity normalization to [1,2], the
 charge table, PSH/PPC/PNC summation on a hand-built synthetic geometry with a known answer,
 salt-bridge detection, flag boundary conditions at every Table 2 threshold, and panel ranking
-order. Run with `python3 tests/test_logic.py`.
+order. Run with `python3 -I tests/unit_checks.py`, which reports them as the eleven units
+`fixtures.json` names and reads that list out of the file rather than restating it.
 
 Those 95 checks are necessary and they are **not a gate**, for a reason worth stating plainly:
 they build residues in memory and call node 03's own functions on them, so they share every

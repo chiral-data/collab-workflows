@@ -16,8 +16,8 @@ tags: [antibody-engineering, developability, antibody-numbering, structure-predi
 # Workflow 039: Antibody Developability Triage
 
 > **Status: implemented, never executed. Does not meet its own merge gate.** All seven nodes
-> are written and their dependency-free logic is unit-tested (`python3 tests/test_logic.py`,
-> 95 checks), but the image has not been built and no node has been run against the real
+> are written and their dependency-free logic is unit-tested (`python3 -I
+> tests/unit_checks.py`, 95 checks in 11 units), but the image has not been built and no node has been run against the real
 > tools — so no number in this workflow has been produced by running it.
 >
 > The acceptance criteria now exist in writing: [tests/README.md](tests/README.md) holds the
@@ -437,7 +437,7 @@ salt-bridge detection, every Table 2 flag boundary, the mutation re-screen rules
 ranking order:
 
 ```bash
-python3 workflows/workflow-039/tests/test_logic.py
+python3 -I workflows/workflow-039/tests/unit_checks.py
 ```
 
 95 checks, no third-party imports. They catch the arithmetic and the boundary conditions, which

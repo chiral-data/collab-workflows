@@ -28,7 +28,7 @@
     "everything passes every refusal test (§D5)."
   ],
 
-  "_unit_comment": "No input file, only the node code and the suite. These 95 checks exist today in tests/test_logic.py and move here in the commit after this one. They are necessary and they are NOT a gate: they call the nodes' own functions on in-memory residues, so they share every assumption with the code under test (§D11).",
+  "_unit_comment": "No input file, only the node code and the suite. These 95 checks live in tests/unit_checks.py, grouped into the units named below; the file reads this list out of this one rather than restating it, so a check that drifts out of every unit is reported instead of being lost. They are necessary and they are NOT a gate: they call the nodes' own functions on in-memory residues, so they share every assumption with the code under test (§D11).",
   "unit": [
     {
       "name": "cdr-and-anchor-borders-come-from-the-tables",
@@ -88,6 +88,13 @@
       "why": "The residue table is what lets two numbering schemes and a predicted structure refer to the same residue. If it drifts, a liability is reported at the wrong position and its exposure is read off a different residue entirely -- and nothing fails.",
       "pins": "§D3",
       "expect": [{ "check": "unit_sequence_index_mapping", "status": "open" }]
+    },
+    {
+      "name": "cdr-vicinity-membership-on-a-built-geometry",
+      "tier": "host",
+      "why": "TAP's vicinity is the exposed CDR and anchor residues plus any exposed residue with a heavy atom within 4 A of one. Four checks pin it: the seeds are the CDR and anchor set, an exposed neighbour inside 4 A is added, a buried neighbour is not, and a distant framework residue is not. Membership decides what PSH, PPC and PNC are summed over, so getting it wrong moves all three together.",
+      "pins": "§D2",
+      "expect": [{ "check": "unit_cdr_vicinity", "status": "open" }]
     },
     {
       "name": "panel-ranking-order",

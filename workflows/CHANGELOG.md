@@ -55,7 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Nothing is filtered at any stage: liabilities and developability flags are columns, ranking
     is a sort, and per-clone failures are recorded rather than fatal — a node fails hard only
     when every clone fails or an input is missing.
-  - `tests/test_logic.py`: 95 dependency-free checks over CDR/anchor derivation, motif
+  - `tests/unit_checks.py`: 95 dependency-free checks over CDR/anchor derivation, motif
     scanning, the hydrophobicity normalization, the pair sums on synthetic geometry,
     salt-bridge detection, every Table 2 boundary, the re-screen rules and the ranking order.
     Writing them found a real bug: the cysteine rule rejected any parity change, which would

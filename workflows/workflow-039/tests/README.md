@@ -1,16 +1,17 @@
 # workflow-039 test suite — plan and merge gate
 
-**Status: plan. Nothing here runs yet.** `fixtures.json` beside this file holds 47 cases and
-names 41 checks, and every expectation in it carries `"status": "open"` because the harness
-that would enforce them does not exist. This document and that file are the **acceptance
-criteria** for workflow-039; the defect classes in
+**Status: the `unit` section runs. Nothing else does.** `fixtures.json` beside this file holds
+48 cases and names 42 checks, of which the 12 `unit_*` checks are implemented in
+`unit_checks.py` and the other 30 are not. Every expectation still carries `"status": "open"`,
+because the harness that stages a tree and judges it does not exist yet. This document and
+that file are the **acceptance criteria** for workflow-039; the defect classes in
 [`antibody_triage_pipeline.md`](../antibody_triage_pipeline.md) are what they are derived
 from, and its *Verification plan* is where the Gate B controls are pre-registered.
 
 ## Why this exists
 
 Nothing in workflow-039 has ever been run. Seven nodes, 2,400 lines of Python, and the only
-test is `tests/test_logic.py` — 95 checks that pass today and that **share every assumption
+test is `tests/unit_checks.py` — 95 checks that pass today and that **share every assumption
 with the code they test**. They build residues in memory and call node 03's own functions on
 them. Not one of them would notice a wrong file format, a mis-staged input, or a model whose
 residues were renumbered on the way in.
@@ -63,6 +64,13 @@ the [1,2] normalisation, pair sums on a hand-built geometry, every Table 2 bound
 ranking order. These are today's 95 checks, moved under the suite as `unit_checks.py`.
 
 A Tier 1 run **is not the gate** and says so in its own banner.
+
+```sh
+python3 -I tests/unit_checks.py             # print the table
+python3 -I tests/unit_checks.py out.json    # also write {unit: {status, detail}}
+python3 -I tests/plan.py checks             # every check name fixtures.json expects
+python3 -I tests/plan.py needs              # every case, and what it is waiting for
+```
 
 ### Tier 2 — the image, `--network none`. This is Gate A.
 
@@ -157,7 +165,8 @@ Four files, and the split is the design:
 | | |
 |---|---|
 | `fixtures.json` | what each case is, what it needs, and what must come out of it |
-| `plan.py` | turns `fixtures.json` into a TSV run plan, so no driver holds a second copy of the case list. A case added to `fixtures.json` is run by the driver with no change to the driver |
+| `plan.py` | turns `fixtures.json` into a TSV run plan, so no driver holds a second copy of the case list. A case added to `fixtures.json` is run by the driver with no change to the driver. **Built** |
+| `unit_checks.py` | the `unit` section: 95 checks in 11 units, reporting `{unit: {status, detail}}` so a failure lands in the same table as everything else. **Built** |
 | `run_fixtures.sh` | does the work and decides nothing. Stages a tree per case, runs each node, leaves its inputs, outputs, log and exit code on disk |
 | `check_fixtures.py` | reads that tree and judges it. Re-runnable over a finished run without paying for the run again |
 
@@ -203,15 +212,15 @@ exist yet, so an entry that cannot run says so rather than silently passing.
 
 ## Scope
 
-| section | cases | tier |
-|---|---|---|
-| `unit` | 10 | host |
-| `fixtures` | 7 | image |
-| `rejections` | 11 | image |
-| `downstream` | 10 | image, 1 host |
-| `controls` | 9 | control |
+| section | cases | tier | implemented |
+|---|---|---|---|
+| `unit` | 11 | host | 11 of 12 checks; `unit_judge_is_never_skipped` waits on the judge |
+| `fixtures` | 7 | image | none |
+| `rejections` | 11 | image | none |
+| `downstream` | 10 | image, 1 host | none |
+| `controls` | 9 | control | none |
 
-47 cases naming 41 distinct checks, **0 implemented**. Read these off the file rather than
+48 cases naming 42 distinct checks, **12 implemented**. Read these off the file rather than
 trusting the table — 040's had drifted by three while the suite grew, which is the ordinary
 fate of a count kept by hand:
 
@@ -224,16 +233,22 @@ print({k: len(v) for k, v in d.items() if isinstance(v, list) and not k.startswi
 
 | | |
 |---|---|
-| cases | 47 named, **0 runnable** |
-| checks | 41 named, **0 implemented** |
+| cases | 48 named, **11 runnable** (the `unit` section) |
+| checks | 42 named, **12 implemented**, 11 passing and 1 a recorded gap |
+| `unit` section | **95 checks in 11 units, 95 pass, 1 unit a gap**, measured on the host |
 | falsification | not built |
-| Gate A on the host | **not met** — no harness |
-| Gate A in the image | **not met** — no harness, and the image has never been built |
+| Gate A on the host | **not met** — nothing stages a tree yet |
+| Gate A in the image | **not met** — and the image has never been built |
 | Gate B | **not met** — no control has been run; 5 of 9 are blocked on reference data |
-| today's unit checks | 95 run, 95 pass, on the host, against the nodes' own functions |
 
-The one thing that has been measured is the thing in *Why this exists*: 040's
-`audit_ports.py`, pointed at this workflow, reports node 02's undeclared `models` directory.
+Two things have actually been measured, and both found something:
+
+- 040's `audit_ports.py`, pointed at this workflow, reports node 02's undeclared `models`
+  directory — the finding in *Why this exists*.
+- `unit_checks.py` reads its unit list out of `fixtures.json` rather than restating it, and
+  the first run of that cross-check reported one unit running checks the fixtures did not
+  name and one named unit with nothing attributed to it. Both are now reconciled; the
+  mechanism stays, because a check nothing attributes is a check nobody reads (§D13).
 
 ## Known gaps
 

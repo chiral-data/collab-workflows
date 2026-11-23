@@ -11,7 +11,21 @@ antibody_triage_pipeline.md for what still needs a built image. What they do cat
 arithmetic and the boundary conditions, which is where a reimplementation of someone else's
 published metric goes wrong quietly.
 
-Run: python3 tests/test_logic.py
+Run standalone, or as the suite's `unit` section:
+
+    python3 -I tests/unit_checks.py             # print the table
+    python3 -I tests/unit_checks.py out.json    # also write {unit: {status, detail}}
+
+The JSON form is what check_fixtures.py reads, so a failure here lands in the same table as
+everything else rather than as a traceback in a different format. The unit names are the ones
+`fixtures.json` names in its `unit` section; a check that belongs to no unit is a harness
+defect and is reported as such, because a check nothing attributes is a check nobody reads.
+
+These are NOT a gate, and the distinction is the whole reason the rest of the suite exists.
+They build residues in memory and call the nodes' own functions on them, so they share every
+assumption with the code under test. Not one of them would notice a wrong file format, a
+mis-staged input, or a model whose residues were renumbered on the way in. Gate A needs the
+nodes run over a tree on disk and judged by probes that parse it by hand.
 """
 import importlib.util
 import math
@@ -24,6 +38,24 @@ ROOT = os.path.dirname(HERE)
 
 FAILURES = []
 CHECKS = [0]
+
+# Which unit the checks being run right now belong to. fixtures.json names these, and
+# check_fixtures.py reports them, so the names here and there have to be the same strings --
+# unit_unknown is what catches a check that drifted out of every unit.
+CURRENT = ["unit_unattributed"]
+UNITS = {}
+
+
+def begin_unit(name):
+    """Open a unit. Every check() after this attributes itself here, until the next one."""
+    CURRENT[0] = name
+    UNITS.setdefault(name, {"checks": 0, "failures": []})
+
+
+def record_failure(message):
+    """A failure belongs to the unit that was open when it happened, and to the run."""
+    FAILURES.append(message)
+    UNITS.setdefault(CURRENT[0], {"checks": 0, "failures": []})["failures"].append(message)
 
 
 def load(node, name):
@@ -38,17 +70,19 @@ def load(node, name):
 
 def check(label, actual, expected):
     CHECKS[0] += 1
+    UNITS.setdefault(CURRENT[0], {"checks": 0, "failures": []})["checks"] += 1
     ok = actual == expected
     if not ok:
-        FAILURES.append(f"{label}: expected {expected!r}, got {actual!r}")
+        record_failure(f"{label}: expected {expected!r}, got {actual!r}")
     print(f"{'ok  ' if ok else 'FAIL'} {label}")
 
 
 def check_close(label, actual, expected, tolerance=1e-9):
     CHECKS[0] += 1
+    UNITS.setdefault(CURRENT[0], {"checks": 0, "failures": []})["checks"] += 1
     ok = actual is not None and abs(actual - expected) <= tolerance
     if not ok:
-        FAILURES.append(f"{label}: expected {expected!r} +/- {tolerance}, got {actual!r}")
+        record_failure(f"{label}: expected {expected!r} +/- {tolerance}, got {actual!r}")
     print(f"{'ok  ' if ok else 'FAIL'} {label}")
 
 
@@ -121,6 +155,8 @@ def test_annotate(annotate):
     print("\n== node 01: regions, anchors, motifs ==")
 
     imgt = annotate.borders_for("imgt", "H")
+    # The border tables, the regions they imply, and the anchors that flank each CDR.
+    begin_unit("unit_region_borders")
     check("imgt borders are scheme-wide", imgt, [27, 39, 56, 66, 105, 118, 129])
     check(
         "kabat borders differ by chain",
@@ -152,6 +188,8 @@ def test_annotate(annotate):
         "c1", "VH", rows, annotate.DEFAULT_MOTIFS, regions
     )
     names = sorted({hit["motif"] for hit in hits})
+    # Motif scanning, including the overlaps and the unpaired-cysteine rule.
+    begin_unit("unit_liability_motifs")
     # The fixture deliberately contains overlapping motifs: NGS and NAT are sequons, NG is
     # a deamidation site, NA is a slower one, SC is a fragmentation motif, DP is acid-labile,
     # and the single cysteine is unpaired. All of them should be reported.
@@ -191,6 +229,8 @@ def test_annotate(annotate):
     check("an odd cysteine count is flagged once", len(unpaired), 1)
     check("and flagged as unpaired", unpaired[0]["motif"], "unpaired_cysteine")
 
+    # The join key: numbered position back to an index in the input sequence.
+    begin_unit("unit_sequence_index_mapping")
     # The sequence-index mapping is what joins two numbering schemes and the structure.
     table = annotate.residue_table(
         ([((1, " "), "E"), ((2, " "), "V"), ((3, " "), "-"), ((4, " "), "Q")], 2, 5),
@@ -210,6 +250,8 @@ def test_developability(dev):
     print("\n== node 03: TAP-style metrics ==")
 
     hydrophobicity = dev.normalized_hydrophobicity()
+    # Kyte-Doolittle rescaled into [1, 2], which is what PSH sums products of.
+    begin_unit("unit_hydrophobicity_normalisation")
     check_close("most hydrophilic residue normalizes to 1.0", hydrophobicity["R"], 1.0)
     check_close("most hydrophobic residue normalizes to 2.0", hydrophobicity["I"], 2.0)
     check("every normalized value is inside [1, 2]",
@@ -221,11 +263,15 @@ def test_developability(dev):
         1.0 + (-0.4 - -4.5) / (4.5 - -4.5),
     )
 
+    # D/E -1, K/R +1, H +0.1, and 0 for a salt-bridged residue.
+    begin_unit("unit_charge_table")
     check("charges match the paper's table",
           (dev.RESIDUE_CHARGE["D"], dev.RESIDUE_CHARGE["E"], dev.RESIDUE_CHARGE["K"],
            dev.RESIDUE_CHARGE["R"], dev.RESIDUE_CHARGE["H"]),
           (-1.0, -1.0, 1.0, 1.0, 0.1))
 
+    # PSH/PPC/PNC over a geometry whose answer is arithmetic a reader can check.
+    begin_unit("unit_pair_sums")
     # PSH on a hand-built geometry: two single-atom residues 3 A apart.
     first = residue("I", [(0.0, 0.0, 0.0)], hydrophobicity=2.0)
     second = residue("L", [(3.0, 0.0, 0.0)], hydrophobicity=1.5)
@@ -264,6 +310,8 @@ def test_developability(dev):
     check_close("PNC of two negatives 2 A apart", pnc_two, 1.0 / 4.0)
     check("PNC pair count", pnc_two_pairs, 1)
 
+    # The 3.2 A cutoff, and that only side-chain N+/O- atoms count.
+    begin_unit("unit_salt_bridges")
     # Salt bridges: K/R N+ to D/E O- within 3.2 A.
     bridged_k = residue("K", [(0.0, 0.0, 0.0)], named_atoms={"NZ": (0.0, 0.0, 0.0)})
     bridged_d = residue("D", [(3.0, 0.0, 0.0)], named_atoms={"OD1": (3.0, 0.0, 0.0)})
@@ -280,6 +328,8 @@ def test_developability(dev):
     indices_wrong, _ = dev.find_salt_bridges([wrong_atom, bridged_d])
     check("only side-chain N+ atoms count", sorted(indices_wrong), [])
 
+    # Vicinity membership: exposed CDR and anchor residues, plus exposed neighbours within 4 A.
+    begin_unit("unit_cdr_vicinity")
     # CDR vicinity: exposed CDR/anchor residues plus exposed residues within 4 A.
     cdr = residue("Y", [(0.0, 0.0, 0.0)], region="CDR3", exposed=True)
     near = residue("S", [(3.0, 0.0, 0.0)], region="FR3", exposed=True)
@@ -295,6 +345,8 @@ def test_developability(dev):
     check("a distant framework residue is excluded", 2 in vicinity, False)
 
     print("\n== node 03: Table 2 flag boundaries ==")
+    # Every Table 2 boundary, on the correct side, plus the constants they are read from.
+    begin_unit("unit_flag_boundaries")
     # Total CDR length: amber 54-60 inclusive, red above 60.
     for value, expected in [
         (53.0, "green"), (54.0, "amber"), (60.0, "amber"), (60.1, "red"), (61.0, "red")
@@ -344,6 +396,8 @@ def test_mutate_scan(scan):
         {"name": "n_glycosylation", "pattern": "N[^P][ST]"},
         {"name": "deamidation_ng", "pattern": "NG"},
     ]
+    # Node 05's re-screen: introduced motifs, the cysteine asymmetry, and scan regions.
+    begin_unit("unit_rescreen_rules")
     # G -> N completes N-S-T, which matches N[^P][ST].
     check(
         "a substitution completing a sequon is caught",
@@ -434,6 +488,10 @@ def test_mutate_scan(scan):
 def test_rank(rank):
     print("\n== node 06: ranking order ==")
 
+    # The documented ranking policy and the sort key have to be the same thing; they were
+    # not, and these checks are what decided which of the two was wrong.
+    begin_unit("unit_rank_order")
+
     rows = [
         {"clone_id": "amber_only", "status": "ok", "n_red_flags": "0",
          "n_exposed_high_liabilities": "0", "n_amber_flags": "2",
@@ -484,14 +542,106 @@ def main():
     test_mutate_scan(scan)
     test_rank(rank)
 
-    print(f"\n{CHECKS[0]} check(s) run")
+    # The unit names fixtures.json expects. A name here with no unit is a check that was
+    # never written; a unit here with no name is one that drifted out of the fixtures. Both
+    # are harness defects and both are reported, because a suite is code too (§D13).
+    declared = declared_units()
+    reported = set(UNITS)
+    results = {}
+    for name in sorted(reported | declared):
+        unit = UNITS.get(name)
+        if unit is None:
+            # fixtures.json may already say the capability does not exist, via `needs`. That
+            # is a recorded gap, not a failure -- the distinction 037 set and 038 kept: a
+            # known, documented absence reports as GAP; an undocumented one is a fail.
+            need = needs_for(name)
+            results[name] = (
+                ("gap", f"not built yet: needs {need}")
+                if need
+                else (
+                    "fail",
+                    "fixtures.json names this unit and no check in this file is attributed "
+                    "to it, and does not say what it is waiting for",
+                )
+            )
+        elif name not in declared:
+            results[name] = (
+                "fail",
+                f"{unit['checks']} check(s) ran under a unit fixtures.json does not name, "
+                f"so the suite would never report them",
+            )
+        elif unit["failures"]:
+            results[name] = (
+                "fail",
+                f"{len(unit['failures'])} of {unit['checks']} check(s) failed: "
+                + "; ".join(unit["failures"]),
+            )
+        else:
+            results[name] = ("pass", f"{unit['checks']} check(s)")
+
+    print(f"\n== units ==")
+    for name, (status, detail) in results.items():
+        print(f"  {status.upper():<4} {name}  {detail}")
+
+    print(f"\n{CHECKS[0]} check(s) run in {len(UNITS)} unit(s)")
     if FAILURES:
         print(f"{len(FAILURES)} FAILURE(S):")
         for failure in FAILURES:
             print(f"  - {failure}")
-        return 1
-    print("all checks passed")
-    return 0
+
+    if len(sys.argv) > 1:
+        import json
+
+        with open(sys.argv[1], "w") as handle:
+            json.dump(
+                {k: {"status": v[0], "detail": v[1]} for k, v in results.items()},
+                handle,
+                indent=2,
+            )
+        print(f"wrote {sys.argv[1]}")
+
+    # Gaps do not fail the run; that is the contract fixtures.json states and the rest of
+    # the suite honours.
+    return 1 if any(status == "fail" for status, _ in results.values()) else 0
+
+
+def needs_for(check_name):
+    """What fixtures.json says a not-yet-built unit is waiting for, or None."""
+    import json
+
+    try:
+        with open(os.path.join(HERE, "fixtures.json")) as handle:
+            payload = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    for entry in payload.get("unit") or []:
+        for spec in entry.get("expect") or []:
+            if spec.get("check") == check_name:
+                return entry.get("needs")
+    return None
+
+
+def declared_units():
+    """The unit names fixtures.json expects, read from the file rather than restated.
+
+    A second copy of this list here is a second place for it to disagree with the file the
+    checker reads -- the same rule the harness follows for job.toml output globs (§D7).
+    """
+    import json
+
+    path = os.path.join(HERE, "fixtures.json")
+    try:
+        with open(path) as handle:
+            payload = json.load(handle)
+    except (OSError, ValueError) as exc:
+        print(f"WARNING: could not read {path}: {exc}", flush=True)
+        return set()
+    names = set()
+    for entry in payload.get("unit") or []:
+        for spec in entry.get("expect") or []:
+            if spec.get("check"):
+                names.add(spec["check"])
+    return names
 
 
 if __name__ == "__main__":
