@@ -5,7 +5,10 @@ inputs = [
   "panel_manifest.json",
 ]
 outputs = [
-  "models/*.pdb",
+  # The bare directory, not models/*.pdb. 038 measured that Silva matches an inputs entry by
+  # basename, so a subdirectory glob on the consuming side stages nothing; its fix was to
+  # declare the directory itself on both sides, and nodes 03 and 07 read it as "models".
+  "models",
   "model_summary.csv",
   "modelling_manifest.json",
 ]

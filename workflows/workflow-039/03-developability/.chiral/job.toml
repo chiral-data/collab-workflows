@@ -3,7 +3,11 @@ description = "Compute the five TAP-style developability metrics from each Fv mo
 inputs = [
   "annotations.json",
   "liabilities.csv",
-  "models/*.pdb",
+  # Not models/*.pdb: Silva matches an inputs entry by BASENAME, so a subdirectory glob
+  # matches nothing and this node would start with no models/ directory at all. 038 lost a
+  # whole alignment directory to that exact declaration and the run went green. The bare
+  # directory is its fix, and node 02 declares the same string as its output.
+  "models",
 ]
 outputs = [
   "developability.csv",

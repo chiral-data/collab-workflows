@@ -19,11 +19,22 @@ residues were renumbered on the way in.
 Two things are already known to be wrong, and both were found in minutes by reading rather
 than running, which is the argument for this suite in one line:
 
-- **Node 02 writes a port it does not declare.** `os.makedirs("./outputs/models")` against a
-  `job.toml` that declares only `models/*.pdb`. Found by pointing workflow-040's
-  `audit_ports.py` at this workflow. Silva copies the declaration, not the directory, and
-  matches an inputs entry by **basename** — 038 lost a whole alignment directory to exactly
-  this and the run went green (§D7).
+- **The models directory was declared in a shape that stages nothing — now fixed.** Pointing
+  workflow-040's `audit_ports.py` at this workflow reported three problems that turned out to
+  be one: node 02 wrote `./outputs/models` while declaring only `models/*.pdb`, and nodes 03
+  and 07 declared `models/*.pdb` as an **input**. 038 measured that Silva matches an inputs
+  entry by basename, so a subdirectory glob matches nothing and the directory is never staged;
+  it lost a whole alignment directory to that exact declaration and the run went green. All
+  three now declare the bare directory `models`, which is 038's fix, and `audit_ports.py`
+  enforces it — the auditor gained a `BASENAME TRAP` check so the shape cannot come back
+  (§D7).
+
+  Node 03 would have failed loudly on this, with a reason blaming node 02 for a staging
+  problem. **Node 07 would not have.** Its "the 3D viewer will be empty" warning is guarded by
+  `glob.glob("./inputs/models/*.pdb")`, so it can only fire when models *are* present and none
+  matched a shortlisted clone — the benign case. In the case that matters, no models staged at
+  all, the glob is empty, nothing is warned, and the report renders complete with an empty
+  viewer (§D1).
 - **Five flags have two sets of names.** `developability.csv` declares `flag_psh`,
   `flag_ppc`, `flag_pnc`; `flags.csv`, node 06 and node 07 all use
   `flag_psh_cdr_vicinity` and friends. Both files are internally consistent, nothing is
@@ -66,6 +77,8 @@ ranking order. These are today's 95 checks, moved under the suite as `unit_check
 A Tier 1 run **is not the gate** and says so in its own banner.
 
 ```sh
+python3 -I tests/audit_ports.py             # declared ports vs what the code touches
+python3 -I tests/audit_coverage.py          # output columns no check names
 python3 -I tests/unit_checks.py             # print the table
 python3 -I tests/unit_checks.py out.json    # also write {unit: {status, detail}}
 python3 -I tests/plan.py checks             # every check name fixtures.json expects
@@ -169,6 +182,8 @@ Four files, and the split is the design:
 | `unit_checks.py` | the `unit` section: 95 checks in 11 units, reporting `{unit: {status, detail}}` so a failure lands in the same table as everything else. **Built** |
 | `probe_panel.py` | measures a panel CSV or FASTA with its own reader. **Built** |
 | `probe_model.py` | measures a PDB off the fixed columns, with its own distance arithmetic. **Built** |
+| `audit_ports.py` | every node's declared ports against the paths its code touches, plus 038's basename trap. Ported from 040. **Built, and clean** |
+| `audit_coverage.py` | every column of `developability.csv`, `flags.csv` and `ranked_panel.csv` that no check and no fixture names. Ported from 040. **Built; 42 columns still to justify** |
 | `run_fixtures.sh` | does the work and decides nothing. Stages a tree per case, runs each node, leaves its inputs, outputs, log and exit code on disk |
 | `check_fixtures.py` | reads that tree and judges it. Re-runnable over a finished run without paying for the run again |
 
@@ -260,10 +275,13 @@ print({k: len(v) for k, v in d.items() if isinstance(v, list) and not k.startswi
 | Gate A in the image | **not met** — and the image has never been built |
 | Gate B | **not met** — no control has been run; 5 of 9 are blocked on reference data |
 
-Three things have actually been measured:
+Four things have actually been measured:
 
-- 040's `audit_ports.py`, pointed at this workflow, reports node 02's undeclared `models`
-  directory — the finding in *Why this exists*.
+- `audit_ports.py` reported three port problems, which were one defect and are now fixed; it
+  reports clean. The finding in *Why this exists*.
+- `audit_coverage.py` reports **65 columns across the three output tables, 21 named by a check
+  or a fixture, 2 justified as indirect, and 42 that nothing mentions** — and it surfaced the
+  §D10 flag-naming split on its own, as a separate section, without being told to look for it.
 - `unit_checks.py` reads its unit list out of `fixtures.json` rather than restating it, and
   the first run of that cross-check reported one unit running checks the fixtures did not
   name and one named unit with nothing attributed to it. Both are now reconciled; the
@@ -292,6 +310,15 @@ separately are the ones that will still be open after the harness exists:
 - **The image has never been built.** Design doc open item 1: whether bioconda's `anarci`
   resolves alongside `openmm` and `pdbfixer` at python 3.11 is untested, and it is the first
   thing that can stop Tier 2 existing at all.
+- **42 output columns are named by no check and no fixture.** `audit_coverage.py` lists them
+  and exits non-zero. That is the honest reading of a suite with 30 of its 42 checks
+  unimplemented, and the count is recorded here so it has to shrink visibly rather than
+  quietly. Each one eventually gets a check or an entry in that file's `ASSERTED_INDIRECTLY`
+  table saying what covers it; in 040 a column sat in this list unnoticed through a whole
+  phase of work.
+- **Node 07's empty-viewer warning cannot fire in the case that matters.** Found while fixing
+  the port declarations and not yet fixed, because it is a behaviour change and belongs in its
+  own commit with its own doc edits.
 - **Provenance is thin.** Node 03 records `implementation` and `calibration` blocks; node 01
   records `motif_source`. That is two provenance fields against workflow-040's fifteen. Where
   these nodes take a fallback, most of them do not record that they did (§D3), and the

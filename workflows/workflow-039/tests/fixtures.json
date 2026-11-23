@@ -377,7 +377,7 @@
     {
       "name": "the-five-flags-have-one-set-of-names",
       "tier": "host",
-      "evidence": "Read off the source during the planning pass: developability.csv declares flag_total_cdr_length, flag_psh, flag_ppc, flag_pnc, flag_sfvcsp (03-developability/script.py:702-706), while flags.csv declares flag_psh_cdr_vicinity and friends (:719-723), and node 06's FLAG_COLUMNS (06-rank/script.py:29) and node 07's label table (07-report/script.py:55-59) both use the long names. Both files are internally consistent and nothing is silently empty; nothing reads the short names at all.",
+      "evidence": "audit_coverage.py reports it as its own section, without being told to look for it: flag_psh, flag_ppc and flag_pnc appear in developability.csv while flags.csv, node 06 and node 07 use flag_psh_cdr_vicinity and friends. Confirmed against the source: developability.csv declares flag_total_cdr_length, flag_psh, flag_ppc, flag_pnc, flag_sfvcsp (03-developability/script.py:702-706), while flags.csv declares flag_psh_cdr_vicinity and friends (:719-723), and node 06's FLAG_COLUMNS (06-rank/script.py:29) and node 07's label table (07-report/script.py:55-59) both use the long names. Both files are internally consistent and nothing is silently empty; nothing reads the short names at all.",
       "why": "Two names for one quantity, in two files from the same node, for five flags. Nothing breaks today, which is why it will survive until someone compares the two files and concludes they are different measurements.",
       "pins": "§D10",
       "expect": [{ "check": "flag_column_names_are_one_set", "status": "open" }]

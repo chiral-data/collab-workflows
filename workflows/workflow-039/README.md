@@ -168,7 +168,11 @@ Upstream reports CDR-H3 RMSD of 2.81 Å on a 34-antibody benchmark, better than 
 and over a hundred times faster. CDR-H3 is both the loop that matters most and the one modelled
 worst; the report shows the error beside every structure-derived metric for that reason.
 
-**Outputs:** `models/*.pdb`, `model_summary.csv`, `modelling_manifest.json`
+**Outputs:** `models` (a directory of `<clone_id>.pdb`), `model_summary.csv`,
+`modelling_manifest.json`. The port is declared as the bare directory rather than
+`models/*.pdb`, because Silva matches an inputs entry by basename and a subdirectory glob on
+the consuming side stages nothing — workflow-038 lost an entire alignment directory to that
+declaration and the run went green.
 
 ### Node 03: Developability Metrics
 
@@ -387,9 +391,12 @@ start. **Not an immunogenicity prediction.**
 Proposed point mutants with their likelihood gain and their re-screening verdict, including
 dropped proposals and why. Likelihood-based, not affinity-based; no antigen was considered.
 
-### models/*.pdb
+### models/
 
-The Fv models. **The B-factor column holds ImmuneBuilder's per-residue error estimate**, not a
+One `<clone_id>.pdb` per modelled clone. Declared as the directory, not as `models/*.pdb` — see
+node 02's outputs above for why.
+
+**The B-factor column holds ImmuneBuilder's per-residue error estimate**, not a
 crystallographic B-factor — high values mean the model is unsure there, and CDR-H3 is usually the
 highest.
 
