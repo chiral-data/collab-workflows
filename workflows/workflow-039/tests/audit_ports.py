@@ -81,6 +81,32 @@ def covered(name, patterns):
     return any(fnmatch.fnmatch(name, p) for p in patterns)
 
 
+# The mirror question: a declared port the code never touches. Keyed "<node>:<port>",
+# valued with why the declaration is right anyway. Empty, and it should stay that way: a
+# node that declares what it does not read is describing a dependency it does not have.
+DECLARED_BUT_UNREAD = {}
+
+
+def unread_ports(node, source, key):
+    """Declared ports whose ./inputs/<port> or ./outputs/<port> never appears in the code.
+
+    This is the question audit_ports did NOT ask for its first four commits, and node 01
+    paid for it: its job.toml declared annotations.json, annotations.csv, liabilities.csv,
+    panel_manifest.json and clones.fasta as INPUTS -- its own five outputs -- while being a
+    root with nothing upstream to stage them from. Every one of those names appears in its
+    source, because it writes them, so any check looking for the bare name would have
+    passed. The prefix is what distinguishes a read from a write.
+    """
+    findings = []
+    for port in declared(node, key) or []:
+        if f"./{key}/{port}" in source:
+            continue
+        if f"{node}:{port}" in DECLARED_BUT_UNREAD:
+            continue
+        findings.append(port)
+    return findings
+
+
 def main(argv):
     verbose = "--verbose" in argv
     problems = []
@@ -119,6 +145,20 @@ def main(argv):
                         f"declare it. Silva copies the declaration, not the directory."
                     )
                     print(f"           MISSING {name}")
+        for key in ("inputs", "outputs"):
+            unread = unread_ports(node, source, key)
+            if unread:
+                wildcard = f"./{key}/*" in source
+                for port in unread:
+                    problems.append(
+                        f"{node}: job.toml declares ./{key}/{port} and the code never "
+                        f"touches that path"
+                        + (f" (it does read ./{key}/* by glob, which is not the same "
+                           f"claim: a declaration names what the node needs)"
+                           if wildcard else "")
+                    )
+                print(f"  {key:<8} DECLARED AND UNREAD {unread}")
+
         # Run-time-built names. The expression cannot be resolved here, so each one is
         # judged on whether the node declares a glob that could plausibly cover it, and
         # anything left over has to appear in DELIBERATELY_UNDECLARED with a reason.
@@ -152,7 +192,8 @@ def main(argv):
         print("=" * 78)
         return 1
     print("Every literal ./inputs/ and ./outputs/ path is covered by its node's own")
-    print("declaration. Run-time-built names are listed above and are not checked here.")
+    print("declaration, and every declared port is touched by its node's own code.")
+    print("Run-time-built names are listed above and are not checked here.")
     print("=" * 78)
     return 0
 

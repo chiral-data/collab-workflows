@@ -165,6 +165,12 @@ yields a row with a reason and the run continues.
 **Outputs:** `annotations.json`, `annotations.csv`, `liabilities.csv`, `panel_manifest.json`,
 `clones.fasta`
 
+`panel_manifest.json` and `clones.fasta` are **terminal outputs**: they are written for the
+reader, and no later node consumes either. Nodes 02 and 04 declared them as inputs for a
+while without any code reading them, which `tests/audit_ports.py` found once it started
+asking the question in both directions; the declarations are gone and the dependency edge on
+node 01 is unaffected, since both nodes also declare `annotations.json`.
+
 ### Node 02: Model Fv Structures
 
 **Goal:** One Fv structure per clone, with its error estimate attached.

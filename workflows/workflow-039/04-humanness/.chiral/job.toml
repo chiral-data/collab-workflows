@@ -2,7 +2,6 @@ name = "Humanness"
 description = "Score each variable domain against the human antibody repertoire with promb 9-mer prevalence, and against its closest germline by sequence identity, to flag clones likely to need humanization"
 inputs = [
   "annotations.json",
-  "clones.fasta",
 ]
 outputs = [
   "humanness.csv",
