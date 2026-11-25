@@ -1,14 +1,18 @@
 # workflow-039 test suite — plan and merge gate
 
-**Status: Gate A is met in the image, on all seven nodes.** The image builds, every node runs
-inside it through its own `run.sh` with `--network none`, and the most recent judged run is
-**16 cases, 78 pass, 0 FAIL, 0 gap, 30 of 30 passing checks falsified, 0 `VACUOUS`, 7 of 7
-declared nodes exercised**. `fixtures.json` beside this file holds 60 cases and names 67
-checks, of which 30 are implemented in the judge and 31 of 69 expectations are enforced; the
-rest still carry `"status": "open"` and report as gaps. Gate B — the controls that could
-falsify the triage rather than the plumbing — **has not been run at all**, so nothing here
-yet says node 03's numbers are TAP's. This document and `fixtures.json` are the
-**acceptance criteria** for workflow-039; the defect classes in
+**Status: Gate A is met in the image, on all seven nodes, and nothing is blocked.** The image
+builds, every node runs inside it through its own `run.sh` with `--network none`, and the most
+recent judged run is **22 cases, 105 pass, 0 FAIL, 0 gap, 39 of 39 passing checks falsified,
+0 `VACUOUS`, 7 of 7 declared nodes exercised**. `fixtures.json` beside this file holds 60
+cases and names 67 checks, of which 39 are implemented in the judge and 40 of 69 expectations
+are enforced; the rest still carry `"status": "open"` and report as gaps.
+
+With `make_models.py` in place, **node 03's arithmetic is now checked against an answer this
+suite computed itself** rather than only against its own internal consistency — the one claim
+in here that is about a number being right. Gate B, the controls that could falsify the triage
+rather than the plumbing, **has still not been run at all**, so nothing yet says those numbers
+are *TAP's*. This document and `fixtures.json` are the **acceptance criteria** for
+workflow-039; the defect classes in
 [`antibody_triage_pipeline.md`](../antibody_triage_pipeline.md) are what they are derived
 from, and its *Verification plan* is where the Gate B controls are pre-registered.
 
@@ -126,9 +130,9 @@ tree they leave on disk. **This now runs.** The image is built, and
 `the-bundled-panel-end-to-end-through-every-node` puts the bundled two-clone panel in at
 node 01 and lets every later node read whatever the node before it actually produced — real
 ImmuneBuilder models, real biotite SASA, real AbLang2 probabilities — in the image, through
-each node's own `run.sh`, with `--network none`. What Tier 2 still lacks is node 03's
-geometry over *constructed* models, which needs `make_models.py`; six image-tier cases are
-blocked on that file and are reported by name as `not run` on every invocation.
+each node's own `run.sh`, with `--network none`. And `make_models.py` builds structures whose
+TAP answer is known by construction, so node 03's geometry is exercised against a number this
+suite computed rather than only against itself. **No case is blocked.**
 
 The image is the gate rather than a convenience. Every metric in node 03 goes through
 biotite's SASA, and a different biotite is a different number. That argument does not
@@ -175,12 +179,12 @@ measured into [`reference/gate-b-controls.md`](reference/gate-b-controls.md).
 Items 1–4 are enforced by the suite and printed at the end of every run. Items 1, 3 and 4
 decide its exit code. A run that was not in the image prints `NOT THE GATE` and why.
 
-**35 corruptions are implemented** in `check_fixtures.py`'s `CORRUPTIONS` table, and the
-most recent run falsified **30 of 30 passing
+**44 corruptions are implemented** in `check_fixtures.py`'s `CORRUPTIONS` table, and the
+most recent run falsified **39 of 39 passing
 checks with nothing `VACUOUS`**. Their order is load-bearing: `falsify()` stops at the
 first corruption that flips a check, so the precise ones come before the blunt ones and
 the deletions come last — a check credited to `delete-ranked-panel` has been shown to read
-*a* file, and nothing more. They fall into three groups:
+*a* file, and nothing more. They fall into five groups:
 
 - **value-level, right file** — re-sort the panel on `clone_id`; put the failed clone first
   with a rank; drop every non-shortlisted row; give a clone node 01's liability claim
@@ -188,6 +192,14 @@ the deletions come last — a check credited to `delete-ranked-panel` has been s
   inflate `n_proposals` by one; drop the carried-through columns; shift the peptide-content
   mean by 0.05; null it; empty `clean_clones`; empty the summary's shortlist; raise
   `n_scorable`.
+- **node 03's measurements** — raise one clone's PSH by 0.1; drop a residue from the CDR
+  vicinity; flip a residue's exposure verdict against its own reported relative exposure;
+  copy the bridged clone's metrics onto the unbridged one, as a node ignoring the 3.2 A
+  cutoff would; drop a salt bridge the model contains from the record of what was found;
+  negate one SFvCSP; move one half of the relabelled pair so the two no longer agree; report
+  a nanobody's undefined SFvCSP as a green 0.0.
+- **node 05** — report that no clone was scanned and every one failed; rewrite one proposal's
+  wild-type residue; rewrite the dry run's recorded `scan_region`.
 - **the report** — rewrite every red and amber as green; strip the three caveats; push one
   below the first table; remove the per-clone CDR-H3 error; claim `structuresState: ok`
   whatever was staged; blank the note that says which of the four states happened.
@@ -195,9 +207,16 @@ the deletions come last — a check credited to `delete-ranked-panel` has been s
   every declared input as unstaged; record an undeclared write; force `rc` to 0; force it
   to 1; empty every node's log.
 
-`NOT_IN_THE_TREE` is **empty**, and that is a result rather than an omission: every check
-in the host slice reads something a corruption can reach, so none of them needs the
-exemption.
+`NOT_IN_THE_TREE` is **empty**, and that is a result rather than an omission: every one of
+the 39 checks reads something a corruption can reach, so none of them needs the exemption.
+
+Two of these were written badly first, and the falsifier caught both, which is the argument
+for running it on every judge rather than once. `every_node_produced_its_declared_outputs`
+read the runner's record instead of globbing the disk, so no corruption of the tree could
+touch it and it was asserting that the runner agreed with itself. And
+`break-the-relabelling-pair` moved whichever clone sorted first rather than one of the two
+the fixture names, so the check it existed to falsify came back `VACUOUS` — a corruption
+that cannot reach what a check looks at proves nothing about that check.
 
 The Tier 2 corruptions, each the shape of a defect this workflow could actually have, and
 not yet implemented because the tree they would corrupt needs the image:
@@ -258,10 +277,11 @@ Four files, and the split is the design:
 | `probe_panel.py` | measures a panel CSV or FASTA with its own reader. **Built** |
 | `probe_model.py` | measures a PDB off the fixed columns, with its own distance arithmetic. **Built** |
 | `audit_ports.py` | every node's declared ports against the paths its code touches, **and every declared port against the code**, plus 038's basename trap. Ported from 040. **Built, and clean** — the mirror direction found two declared inputs no node read, now removed |
-| `audit_coverage.py` | every column of `developability.csv`, `flags.csv` and `ranked_panel.csv` that no check and no fixture names. Ported from 040. **Built; 35 of 65 columns still to justify, and it exits non-zero on them** |
+| `audit_coverage.py` | every column of `developability.csv`, `flags.csv` and `ranked_panel.csv` that no check and no fixture names. Ported from 040. **Built; 34 of 65 columns still to justify, and it exits non-zero on them** |
 | `make_metrics.py` | hand-built panels for nodes 06 and 07 whose correct answer is a literal column of a table, not the output of a sort. **Built; 5 cases** |
-| `run_fixtures.py` | does the work and decides nothing. Stages a tree per case, runs each node, and writes every exit code, log, staged port and produced artifact into `run.json`. **Built; 16 cases run in the image, 6 blocked on `make_models.py`** |
-| `check_fixtures.py` | reads that tree and judges it. Re-runnable over a finished run without paying for the run again. **Built; 30 checks, 35 corruptions, `NOT_IN_THE_TREE` empty** |
+| `make_models.py` | hand-placed Fv structures whose PSH, PPC, PNC, salt bridges, vicinity and SFvCSP it computes itself, from Kyte-Doolittle and Tien tables transcribed from the papers rather than imported from the node. **Built; 6 cases** |
+| `run_fixtures.py` | does the work and decides nothing. Stages a tree per case, runs each node, and writes every exit code, log, staged port and produced artifact into `run.json`. Which generator a case needs, the params it runs under and the argv it passes are the recipe's business. **Built; 22 cases run in the image, none blocked** |
+| `check_fixtures.py` | reads that tree and judges it. Re-runnable over a finished run without paying for the run again. **Built; 39 checks, 44 corruptions, `NOT_IN_THE_TREE` empty** |
 
 `run_fixtures.py` is Python and not the `run_fixtures.sh` the plan named, for one reason:
 it reads the ports out of each node's own `job.toml`, and that is the rule below.
@@ -344,11 +364,12 @@ exist yet, so an entry that cannot run says so rather than silently passing.
 | `unit` | 12 | host | 12 of 13 checks; `unit_judge_is_never_skipped` waits on the judge |
 | `fixtures` | 7 | image | none |
 | `rejections` | 11 | image | none |
-| `downstream` | 21 | 14 host, 7 image | **16 cases run in the image and pass; 6 blocked on `make_models.py`** |
+| `downstream` | 21 | 14 host, 7 image | **all 21 run in the image and pass, as 22 case instances** |
 | `controls` | 9 | control | none |
 
-60 cases naming 67 distinct checks, **30 implemented in the judge** and 31 of 69 expectations
-enforced. Read these off the file rather than
+60 cases naming 67 distinct checks, **39 implemented in the judge** and 40 of 69 expectations
+enforced. The 21 `downstream` entries run as 22 cases because one of them is parameterised
+over four states of its `models` input. Read these off the file rather than
 trusting the table — 040's had drifted by three while the suite grew, which is the ordinary
 fate of a count kept by hand:
 
@@ -361,16 +382,17 @@ print({k: len(v) for k, v in d.items() if isinstance(v, list) and not k.startswi
 
 | | |
 |---|---|
-| cases | 60 named — 26 host, 25 image, 9 control. **16 run in the image**, 6 blocked on `make_models.py` |
-| checks | 67 named, **30 implemented in the judge**, all 30 passing |
-| expectations | 38 still `"status": "open"`, **31 enforced** |
+| cases | 60 named — 26 host, 25 image, 9 control. **22 run in the image, none blocked** |
+| checks | 67 named, **39 implemented in the judge**, all 39 passing |
+| expectations | 29 still `"status": "open"`, **40 enforced** |
 | `unit` section | **112 checks in 12 units, 112 pass, 1 unit a gap**, measured on the host |
-| `downstream`, in the image | **16 runs, 78 pass, 0 FAIL, 0 gap**, all seven nodes |
-| falsification | **30 of 30 passing checks falsified, 0 `VACUOUS`, `NOT_IN_THE_TREE` empty** |
+| `downstream`, in the image | **22 runs, 105 pass, 0 FAIL, 0 gap**, all seven nodes |
+| falsification | **39 of 39 passing checks falsified, 0 `VACUOUS`, `NOT_IN_THE_TREE` empty** |
 | node coverage | **7 of 7 declared nodes exercised**, `ran in: ['image']`, `entrypoint: ['run.sh']` |
+| node 03's arithmetic | **PSH, PPC and PNC agree with an independent computation to 1e-6**, over structures `make_models.py` placed atom by atom |
 | Gate A in the image | **met.** Zero FAIL, every gap written down, every passing check falsified, in the image, every node exercised |
 | Gate B | **not met** — no control has been run; 5 of 9 are blocked on reference data |
-| what Gate A still cannot see | node 03's geometry against a *constructed* answer, and every number's agreement with TAP. Both are Gate B's job |
+| what Gate A still cannot see | whether any of those numbers is the number *TAP* defines. Only `D1` and `D4` ask that, and both are Gate B's and unrun |
 
 What has actually been measured:
 
@@ -391,8 +413,30 @@ What has actually been measured:
   the wrong residues, forever. Two checks now pin both, and the offsets are read off AbLang2's
   own `add_extra_tokens` and verified against each chain's annotated sequence before anything
   is scored.
-- `audit_coverage.py` reports **65 columns across the three output tables, 30 named by a check
-  or a fixture, 0 justified as indirect, and 35 that nothing mentions** — and it surfaced the
+- **Node 03's arithmetic agrees with an independent computation**, which is the one thing in
+  this suite that is a statement about a number rather than about plumbing. `make_models.py`
+  places atoms at coordinates it chooses, then computes PSH, PPC, PNC, the salt-bridge set,
+  the CDR vicinity and SFvCSP itself, from a Kyte-Doolittle table and a Tien table
+  transcribed from the papers rather than imported from the node or from biopython. Node 03
+  matches to 1e-6 on every clone, the CDR vicinity is exactly the constructed set, and the
+  numbers themselves are small enough to read: PSH 0.5991935 over four pair terms, each
+  written out in `expected.json` with its distance and both weights. What this does **not**
+  say is that the formula is TAP's; both implementations could be wrong the same way, and
+  only `D1` and `D4` ask the external question.
+- **The salt-bridge substitution is visible from outside the node.** Two clones 0.3 A apart
+  across the 3.2 A cutoff: PSH 0.7649 → 0.3669, PPC and PNC 0.0 → 0.04, bridges 2 → 0. A
+  bridged residue takes glycine's hydrophobicity and zero charge, and a zero weight leaves
+  the sum entirely, so the two directions of travel are opposite — which is why a single
+  metric could not have caught a substitution applied in the wrong place.
+- **A residue reported at exactly the exposure threshold is counted.** The caged alanine at
+  cage radius 5.3550 measures 0.075457 relative ASA, which node 03 prints as **0.075** — the
+  threshold itself — and includes. Its neighbour at 5.3490 measures 0.074409, one sphere
+  point of area below, and is excluded.
+- **`probe_model.py` finds the same salt bridges node 03 does**, at the same distances,
+  parsing the PDB off its fixed columns with its own arithmetic. That is the only check here
+  that measures a model rather than reading what node 03 said about one.
+- `audit_coverage.py` reports **65 columns across the three output tables, 31 named by a check
+  or a fixture, 0 justified as indirect, and 34 that nothing mentions** — and it surfaced the
   §D10 flag-naming split on its own, as a separate section, without being told to look for it.
 - `unit_checks.py` reads its unit list out of `fixtures.json` rather than restating it, and
   the first run of that cross-check reported one unit running checks the fixtures did not
@@ -452,15 +496,23 @@ the image exists:
   paper's exact set is not recoverable then `D1` stays open and says so. `D4` needs published
   TAP web-server output, which is not scriptable from here and cannot be derived from the
   paper. Each carries a `blocked_on` field saying exactly this, the way 040 records `C5`.
-- **`make_models.py` does not exist**, and six image-tier cases are blocked on it by name:
+- **Closed: `make_models.py` exists, and the six cases that were blocked on it now run.**
   `psh-is-the-constructed-answer`, `a-residue-exactly-at-the-exposure-threshold`,
   `a-salt-bridge-changes-the-sum-it-is-in`, `sfvcsp-is-a-signed-product-of-two-chains`,
   `a-nanobody-reports-sfvcsp-as-undefined-not-as-zero` and
-  `node-05-dry-run-resolves-every-setting-without-weights`. Until it exists, node 03's
-  geometry is exercised only against models ImmuneBuilder produced, so the suite can say the
-  numbers are computed and joined correctly but not that they are the *right* numbers. This
-  is the single largest hole in Gate A and it is not a Gate B problem.
-- **35 output columns are named by no check and no fixture**, down from 42. `audit_coverage.py`
+  `node-05-dry-run-resolves-every-setting-without-weights` are enforced rather than open, and
+  nine checks that had no implementation have one.
+- **Inclusivity at exact equality is not constructible, and is not claimed.** The exposure
+  test is `relative_exposure >= 0.075`. A residue can be put a single sphere point of
+  solvent-accessible area either side of that — SASA is quantised at 0.13519 A^2 for a lone
+  carbon, which is 0.001048 of alanine's Tien reference — but no cage radius lands on 0.075
+  exactly, so whether the source says `>=` or `>` cannot be observed from the tree. What
+  `a-residue-exactly-at-the-exposure-threshold` does establish is the next strongest thing:
+  a residue node 03 *reports* at exactly 0.075 is in the exposed set, and the adjacent
+  measurable value below it is not. Node 03 rounds relative exposure to three decimals, so
+  that reporting precision, not the suite, is the limit; residues inside half a rounding
+  step of the threshold are left unjudged rather than guessed at.
+- **34 output columns are named by no check and no fixture**, down from 42. `audit_coverage.py`
   lists them and exits non-zero. The count is recorded here so it has to shrink visibly rather
   than quietly. Each one eventually gets a check or an entry in that file's `ASSERTED_INDIRECTLY`
   table saying what covers it; in 040 a column sat in this list unnoticed through a whole
@@ -497,7 +549,12 @@ mistake available here.
 - **Passing Gate A says nothing about whether the metrics are TAP's.** Gate A compares node
   03 against a construction the suite built. Only `D1` and `D4` compare it against anything
   external, and both are blocked.
-- **All seven nodes now run, and that is a statement about plumbing, not about numbers.**
+- **Node 03's numbers are checked against this suite's arithmetic, not against TAP's.**
+  `make_models.py` and node 03 agree to 1e-6, which rules out a great many defects — a wrong
+  cutoff, a dropped pair, a substitution applied to the wrong residue, a vicinity built from
+  the wrong seeds — and rules out none of the three deviations in *The calibration problem*.
+  Two independent readings of the same formula can agree and both differ from the paper.
+- **All seven nodes run, and most of that is a statement about plumbing, not about numbers.**
   Nodes 01–05 execute in the image over the bundled panel, so annotation, modelling, every
   developability metric, humanness and the mutation scan are no longer untested code. What
   that case checks is that the chain holds together: declared outputs appear, the clone set

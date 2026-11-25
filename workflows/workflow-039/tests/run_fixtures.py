@@ -44,6 +44,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 WF = os.path.dirname(HERE)
 
+NODE_03 = "03-developability"
+NODE_05 = "05-mutate-scan"
 NODE_06 = "06-rank"
 NODE_07 = "07-report"
 
@@ -86,6 +88,36 @@ RECIPES = {
     },
     "node-06-joins-on-clone-id-and-honours-its-documented-fallback": {
         "case": "rank_order_explicit", "nodes": [NODE_06], "top_n": 10,
+    },
+    # ---- node 03, over structures whose answer make_models.py states independently ----
+    "psh-is-the-constructed-answer": {
+        "generator": "make_models.py", "case": "psh_construction",
+        "nodes": [NODE_03], "top_n": 10,
+    },
+    "a-residue-exactly-at-the-exposure-threshold": {
+        "generator": "make_models.py", "case": "exposure_boundary",
+        "nodes": [NODE_03], "top_n": 10,
+    },
+    "a-salt-bridge-changes-the-sum-it-is-in": {
+        "generator": "make_models.py", "case": "salt_bridge_pair",
+        "nodes": [NODE_03], "top_n": 10,
+    },
+    "sfvcsp-is-a-signed-product-of-two-chains": {
+        "generator": "make_models.py", "case": "sfvcsp_signs",
+        "nodes": [NODE_03], "top_n": 10,
+    },
+    "a-nanobody-reports-sfvcsp-as-undefined-not-as-zero": {
+        "generator": "make_models.py", "case": "nanobody_sfvcsp",
+        "nodes": [NODE_03], "top_n": 10,
+    },
+    # Node 03 runs for real first, so node 05's dry run resolves against a genuine
+    # developability.json rather than an absent one -- the whole point being that the dry
+    # run reaches the same resolution path as the real run.
+    "node-05-dry-run-resolves-every-setting-without-weights": {
+        "generator": "make_models.py", "case": "dry_run_minimal",
+        "nodes": [NODE_03, NODE_05], "top_n": 10,
+        "params": {"PARAM_SCAN_REGION": "cdrh3"},
+        "args": {NODE_05: ["--dry-run"]},
     },
     "the-bundled-panel-end-to-end-through-every-node": {
         "case": "none",
@@ -131,13 +163,25 @@ def ports(node, key):
     return re.findall(r'"([^"]+)"', body)
 
 
-def generate(case, outdir, models, top_n):
+def generate(case, outdir, models, top_n, generator="make_metrics.py"):
+    """Run a generator and hand back the expectation it wrote.
+
+    Two generators exist and they cover different nodes: make_metrics.py builds the tables
+    nodes 06 and 07 read, make_models.py builds the structures node 03 reads. Which one a
+    case needs is the recipe's business, so it is named there rather than inferred from the
+    case name -- an inference that would silently pick the wrong generator the first time a
+    case name was reused.
+    """
+    script = os.path.join(HERE, generator)
+    if not os.path.exists(script):
+        raise SystemExit(f"run_fixtures: {generator} does not exist, so {case} cannot run")
     result = subprocess.run(
-        [sys.executable, "-I", os.path.join(HERE, "make_metrics.py"), outdir,
+        [sys.executable, "-I", script, outdir,
          "--case", case, "--models", models, "--top-n", str(top_n)],
         capture_output=True, text=True)
     if result.returncode != 0:
-        raise SystemExit(f"run_fixtures: make_metrics failed for {case}:\n{result.stderr}")
+        raise SystemExit(
+            f"run_fixtures: {generator} failed for {case}:\n{result.stderr}")
     return json.load(open(os.path.join(outdir, "expected.json")))
 
 
@@ -220,7 +264,7 @@ def image_for(node):
     return match.group(1)
 
 
-def run_node(node_dir, node, top_n, in_image):
+def run_node(node_dir, node, top_n, in_image, params=None, args=None):
     """Run one node, on the host or in its declared image.
 
     The two paths differ in more than where the interpreter lives, and deliberately so.
@@ -242,12 +286,15 @@ def run_node(node_dir, node, top_n, in_image):
             "PARAM_TOP_N": str(top_n),
             "PYTHONDONTWRITEBYTECODE": "1",
         }
+        environment.update({k: str(v) for k, v in (params or {}).items()})
         started = time.time()
-        result = subprocess.run([sys.executable, "-I", script], cwd=node_dir,
-                                capture_output=True, text=True, env=environment)
+        result = subprocess.run([sys.executable, "-I", script] + list(args or []),
+                                cwd=node_dir, capture_output=True, text=True,
+                                env=environment)
         return {
             "node": node, "ran_in": "host", "entrypoint": "script.py",
             "rc": result.returncode, "seconds": round(time.time() - started, 3),
+            "params": dict(params or {}), "args": list(args or []),
             "stdout": result.stdout, "stderr": result.stderr,
         }
 
@@ -269,14 +316,19 @@ def run_node(node_dir, node, top_n, in_image):
         "-w", "/job",
         "-e", f"PARAM_TOP_N={top_n}",
         "-e", "PYTHONDONTWRITEBYTECODE=1",
-        image, "bash", "run.sh",
     ]
+    for name, value in (params or {}).items():
+        command += ["-e", f"{name}={value}"]
+    # run.sh forwards "$@", so anything after it reaches script.py the way Silva's own
+    # [scripts] run line would carry it.
+    command += [image, "bash", "run.sh"] + list(args or [])
     started = time.time()
     result = subprocess.run(command, capture_output=True, text=True)
     return {
         "node": node, "ran_in": "image", "entrypoint": "run.sh", "image": image,
         "network": "none",
         "rc": result.returncode, "seconds": round(time.time() - started, 3),
+        "params": dict(params or {}), "args": list(args or []),
         "stdout": result.stdout, "stderr": result.stderr,
     }
 
@@ -298,7 +350,8 @@ def run_case(name, recipe, models, root, in_image):
         pool = {}
     else:
         staging = os.path.join(case_dir, "generated")
-        expected = generate(recipe["case"], staging, models, recipe["top_n"])
+        expected = generate(recipe["case"], staging, models, recipe["top_n"],
+                            recipe.get("generator", "make_metrics.py"))
         pool = pool_from(os.path.join(staging, "inputs"))
 
     record = {
@@ -325,7 +378,9 @@ def run_case(name, recipe, models, root, in_image):
         os.makedirs(os.path.join(node_dir, "outputs"), exist_ok=True)
         seeded = seed(node_dir, (recipe.get("seed") or {}).get(node, []))
         staged, unstaged = stage(node_dir, node, pool)
-        result = run_node(node_dir, node, recipe["top_n"], in_image)
+        result = run_node(node_dir, node, recipe["top_n"], in_image,
+                          params=recipe.get("params"),
+                          args=(recipe.get("args") or {}).get(node))
         produced, undeclared = harvest(node_dir, node, pool)
         result.update({"dir": node_dir, "seeded": seeded, "staged": staged,
                        "unstaged": unstaged, "produced": produced,

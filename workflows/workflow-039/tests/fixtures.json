@@ -687,12 +687,10 @@
       "pins": "§D2",
       "expect": [
         {
-          "check": "psh_matches_construction",
-          "status": "open"
+          "check": "psh_matches_construction"
         },
         {
-          "check": "vicinity_membership_matches_construction",
-          "status": "open"
+          "check": "vicinity_membership_matches_construction"
         }
       ]
     },
@@ -704,8 +702,7 @@
       "pins": "§D8",
       "expect": [
         {
-          "check": "exposure_boundary_is_inclusive",
-          "status": "open"
+          "check": "exposure_boundary_is_inclusive"
         }
       ]
     },
@@ -718,12 +715,10 @@
       "pins": "§D2, §D11",
       "expect": [
         {
-          "check": "salt_bridge_substitution_visible_end_to_end",
-          "status": "open"
+          "check": "salt_bridge_substitution_visible_end_to_end"
         },
         {
-          "check": "n_salt_bridges_matches_probe",
-          "status": "open"
+          "check": "n_salt_bridges_matches_probe"
         }
       ]
     },
@@ -735,12 +730,10 @@
       "pins": "§D3, §D8",
       "expect": [
         {
-          "check": "sfvcsp_sign_follows_the_chains",
-          "status": "open"
+          "check": "sfvcsp_sign_follows_the_chains"
         },
         {
-          "check": "sfvcsp_invariant_under_chain_relabelling",
-          "status": "open"
+          "check": "sfvcsp_invariant_under_chain_relabelling"
         }
       ]
     },
@@ -752,8 +745,7 @@
       "pins": "§D6, open item 9",
       "expect": [
         {
-          "check": "sfvcsp_undefined_for_nanobody",
-          "status": "open"
+          "check": "sfvcsp_undefined_for_nanobody"
         }
       ]
     },
@@ -761,18 +753,16 @@
       "name": "node-05-dry-run-resolves-every-setting-without-weights",
       "tier": "image",
       "needs": "make_models.py",
-      "why": "--dry-run is how the suite reaches nodes 06 and 07 without loading AbLang2. A dry run that resolved a different scan_region than the real path would make every downstream case test a configuration that never runs.",
+      "why": "--dry-run is how the suite reaches nodes 06 and 07 without loading AbLang2. A dry run that resolved a different scan_region than the real path would make every downstream case test a configuration that never runs. Unblocked by make_models.py: node 03 runs for real on a constructed model first, so node 05's dry run resolves against a genuine developability.json rather than an absent one.",
       "pins": "§D1",
       "params": {
         "PARAM_SCAN_REGION": "cdrh3"
       },
       "expect": [
         {
-          "check": "dry_run_resolves_the_real_settings",
-          "status": "open"
+          "check": "dry_run_resolves_the_real_settings"
         }
-      ],
-      "blocked_on": "A standalone node-05 case needs annotations.json AND developability.json staged without running the modeller, and developability.json only exists downstream of a model. make_metrics.py builds node 06's and 07's inputs, not node 03's outputs. The end-to-end case does exercise node 05, but for real and with weights, which is a different claim from this one."
+      ]
     }
   ],
   "_controls_comment": "Gate B. These are the controls that can falsify the triage rather than the plumbing, and they are pre-registered in antibody_triage_pipeline.md's Verification plan in increasing strength. Each records its measured numbers into tests/reference/gate-b-controls.md with a verdict of MET, NOT MET or NOT INTERPRETABLE. None has been run.",

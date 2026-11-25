@@ -532,7 +532,11 @@ behind its exit code:
 3. **Every check demonstrated non-vacuous, mechanically, every run** — the checker corrupts
    the tree it just judged and requires each passing check to fail under at least one
    corruption. A check no corruption breaks is `VACUOUS` and fails the gate (§D4).
-4. **Docs updated in the same commit** as the behaviour they describe (§D9).
+4. **Every declared node actually exercised.** The judge reads the node list off the
+   directory tree, not a list in its own source, and a declared node no case ran is a
+   **fail** — deliberately not downgradeable to a gap. The first time this suite printed a
+   met gate it had run two nodes of seven and satisfied every other item.
+5. **Docs updated in the same commit** as the behaviour they describe (§D9).
 
 A run on the host interpreter rather than in the image is a dry run and says so. The image
 is the gate because the metrics depend on biotite's SASA, and a different biotite is a
@@ -595,14 +599,44 @@ and that pass found two defects in the judge (§D13).
 
 **Nothing in Gate B has been run.** That is unchanged and it is the honest headline.
 
-**Gate A is now met, in the image, on all seven nodes.** The image builds, and the case
+**Gate A is now met, in the image, on all seven nodes, with nothing blocked.** The image
+builds, and the case
 `the-bundled-panel-end-to-end-through-every-node` puts the bundled two-clone panel in at node
 01 and lets every later node read whatever the node before it actually produced — real
 ImmuneBuilder models, real biotite SASA, real AbLang2 probabilities — each node entered
-through its own `run.sh` with `--network none`. The judged run is **16 cases, 78 checks, 0
-FAIL, 0 gap, 30 of 30 passing checks falsified by one of 35 corruptions, nothing `VACUOUS`,
-and 7 of 7 declared nodes exercised.** 31 of the 69 expectations in `fixtures.json` are now
+through its own `run.sh` with `--network none`. The judged run is **22 cases, 105 checks, 0
+FAIL, 0 gap, 39 of 39 passing checks falsified by one of 44 corruptions, nothing `VACUOUS`,
+and 7 of 7 declared nodes exercised.** 40 of the 69 expectations in `fixtures.json` are now
 enforced rather than open.
+
+**And node 03's arithmetic is checked against something other than itself.**
+`tests/make_models.py` places atoms at coordinates it chooses and computes PSH, PPC, PNC, the
+salt-bridge set, the CDR vicinity and SFvCSP from Kyte-Doolittle and Tien tables transcribed
+from the papers rather than imported from the node or from biopython. Node 03 agrees to 1e-6
+on every clone. Six cases that had been pre-registered and unimplementable now run:
+
+- **PSH is four pair terms, each written out.** 0.5991935 over a five-residue heavy chain,
+  with the 7.5 A cutoff excluding one pair and the 4 A vicinity rule including one framework
+  residue. Drop the vicinity rule and the answer loses two terms; drop the cutoff and it
+  gains one.
+- **The salt-bridge substitution is visible from outside the node.** Two clones 0.3 A apart
+  across the 3.2 A cutoff: PSH 0.7649 -> 0.3669 while PPC and PNC go 0.0 -> 0.04. The two
+  move in opposite directions, because a bridged residue gains glycine's hydrophobicity and
+  loses its charge, and a zero weight leaves the sum entirely.
+- **A residue reported at exactly 0.075 relative exposure is counted as exposed.** The caged
+  alanine measures 0.075457, which node 03 prints rounded to the threshold itself; the
+  adjacent measurable value below it, one sphere point of area away at 0.074409, is excluded.
+- **SFvCSP follows the chains and survives relabelling.** Four clones all built to |6| so
+  magnitude cannot mask a sign error, including one pair that is the same molecule with H and
+  L exchanged and must therefore report the same product.
+- **A nanobody's SFvCSP is null, not 0.0.** Against a heavy chain carrying +3, so the 0.0 an
+  absent chain would multiply to -- a value inside the green band -- is distinguishable.
+- **Node 05's dry run resolves all nine real settings** including the installed ablang2
+  version, honours the scan_region it is given, and writes nothing.
+
+What this does not do is make node 03's numbers TAP's. Two independent readings of the same
+formula can agree and both differ from the paper, and the three deviations in *The calibration
+problem* are untouched by any of it.
 
 A fifth Gate A item was added to make that claim mean something. The first time this suite
 printed a met gate, it had run **two nodes of seven** and satisfied every other item —

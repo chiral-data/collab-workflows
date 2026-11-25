@@ -19,15 +19,18 @@ tags: [antibody-engineering, developability, antibody-numbering, structure-predi
 > All seven nodes are written, unit-tested (`python3 -I tests/unit_checks.py`, 112 checks in
 > 12 units), and **now run inside the image** — `antibody-triage:2026_11_11`, 4.59 GB, every
 > weight baked, ANARCI numbering a known VH at build time — each through its own `run.sh`
-> with `--network none`. The most recent judged run is **16 cases, 78 checks, 0 FAIL, 0 gap,
-> 30 of 30 passing checks falsified, 7 of 7 nodes exercised**. So the pipeline demonstrably
-> holds together end to end; what no run has yet established is that any number it produces
-> is the number TAP defines, which is Gate B's job.
+> with `--network none`. The most recent judged run is **22 cases, 105 checks, 0 FAIL, 0 gap,
+> 39 of 39 passing checks falsified, 7 of 7 nodes exercised, nothing blocked**. Node 03's
+> PSH, PPC, PNC, salt-bridge set, CDR vicinity and SFvCSP now also agree **to 1e-6 with an
+> independent computation** over structures the suite placed atom by atom
+> ([tests/make_models.py](tests/make_models.py)), which is the one claim here about a number
+> being right rather than about the pipeline holding together. What no run has established is
+> that any of those numbers is the number *TAP* defines, which is Gate B's job.
 >
 > The acceptance criteria are in writing and partly enforced:
 > [tests/README.md](tests/README.md) holds the merge gate and
-> [tests/fixtures.json](tests/fixtures.json) holds 60 cases naming 67 checks, **30
-> implemented in the judge, 31 expectations enforced**. Gate B — the controls that can
+> [tests/fixtures.json](tests/fixtures.json) holds 60 cases naming 67 checks, **39
+> implemented in the judge, 40 expectations enforced**. Gate B — the controls that can
 > falsify the triage rather than the plumbing — has not been started, and 5 of its 9 controls
 > are blocked on reference data this repo does not have. See
 > [antibody_triage_pipeline.md](antibody_triage_pipeline.md) for the design rationale, the
@@ -504,8 +507,8 @@ python3 -I workflows/workflow-039/tests/run_fixtures.py    # stage and run; judg
 python3 -I workflows/workflow-039/tests/check_fixtures.py  # judge the tree; runs nothing
 ```
 
-16 cases, 78 checks, zero failures, zero gaps, and every passing check broken on purpose by
-one of 35 corruptions — 30 of 30 falsified, nothing vacuous. The expected rank order is a
+22 cases, 105 checks, zero failures, zero gaps, and every passing check broken on purpose by
+one of 44 corruptions — 39 of 39 falsified, nothing vacuous. The expected rank order is a
 hand-written
 column of a table in `make_metrics.py`, not the output of a sort, so it cannot be satisfied by
 agreeing with a bug in the node's own sort key; and each tier of the ranking policy is pinned

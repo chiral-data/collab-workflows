@@ -43,12 +43,26 @@ import shutil
 import sys
 import tempfile
 
+# The judge runs under `python3 -I`, which does not put the script's directory on sys.path.
+# probe_model.py is the independent PDB parser -- the only thing here that measures a model
+# rather than reading what node 03 said about it -- so the path is restored for that import
+# rather than its arithmetic being copied in.
+_HERE_FOR_PROBES = os.path.dirname(os.path.abspath(__file__))
+if _HERE_FOR_PROBES not in sys.path:
+    sys.path.insert(0, _HERE_FOR_PROBES)
+try:
+    import probe_model
+except ImportError:  # reported by the checks that need it, not silently skipped
+    probe_model = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 WF = os.path.dirname(HERE)
 
 FAIL, GAP, PASS = "FAIL", "GAP", "pass"
 RANK = {FAIL: 0, GAP: 1, PASS: 2}
 
+NODE_03 = "03-developability"
+NODE_05 = "05-mutate-scan"
 NODE_06 = "06-rank"
 NODE_07 = "07-report"
 
@@ -865,11 +879,506 @@ def every_proposal_names_the_residue_the_annotation_carries(view, spec):
     return PASS, (f"all {len(rows)} proposal(s) name the residue the annotation carries at "
                   f"that IMGT number")
 
+# ----------------------------------------------- node 03, against make_models.py's answer
+#
+# Every check below compares node 03 to a number make_models.py computed from coordinates
+# it chose, using tables transcribed from the literature rather than imported from the node.
+# They are the only checks in this suite that can say an arithmetic result is right, as
+# opposed to internally consistent.
+
+
+def _detail(view):
+    """node 03's developability.json, or None."""
+    text = view.text(NODE_03, "developability.json")
+    return json.loads(text) if text else None
+
+
+def _per_residue(entry):
+    """{label: per-residue record}, keyed the way make_models labels a residue."""
+    return {f"{row['chain']}{row['position']}": row
+            for row in (entry.get("per_residue") or [])}
+
+
+def _exposure_disagreements(detail, want):
+    """Where node 03's exposed set differs from the one make_models assumed.
+
+    make_models computes every metric from an assumed exposed set, so this is the hinge of
+    the whole construction: if the assumption is wrong the expected numbers are wrong too,
+    and that must fail here rather than show up as an unexplained metric mismatch.
+    """
+    problems = []
+    for clone_id, construction in want.items():
+        entry = (detail.get("clones") or {}).get(clone_id)
+        if entry is None:
+            problems.append(f"{clone_id}: not in developability.json")
+            continue
+        rows = _per_residue(entry)
+        assumed = set(construction["exposed"])
+        reported = {label for label, row in rows.items() if row.get("exposed")}
+        for label in sorted(assumed - reported):
+            problems.append(f"{clone_id}/{label}: construction assumed exposed, node says buried")
+        for label in sorted(reported - assumed):
+            problems.append(f"{clone_id}/{label}: node says exposed, construction assumed buried")
+    return problems
+
+
+def psh_matches_construction(view, spec):
+    """PSH, PPC and PNC equal the sums make_models computed from the coordinates it wrote.
+
+    This is the one claim in the suite that is about arithmetic rather than plumbing. The
+    construction states each pair term with its distance and weights, so a mismatch names
+    which pair moved rather than only that a total did.
+    """
+    detail = _detail(view)
+    if detail is None:
+        return FAIL, "node 03 wrote no developability.json"
+    want = view.expected.get("clones") or {}
+    if not want:
+        return FAIL, "the expectation carries no per-clone construction"
+
+    broken = _exposure_disagreements(detail, want)
+    if broken:
+        return FAIL, ("the construction's exposed set is not the one node 03 found, so no "
+                      f"metric expectation is valid: {broken[:3]}")
+
+    wrong = []
+    for clone_id, construction in want.items():
+        entry = detail["clones"][clone_id]
+        metrics = entry.get("metrics") or {}
+        for name in ("psh_cdr_vicinity", "ppc_cdr_vicinity", "pnc_cdr_vicinity"):
+            reported, expected = metrics.get(name), construction[name]
+            if reported is None or abs(reported - expected) > 1e-6:
+                wrong.append(f"{clone_id}.{name}: node {reported}, construction {expected}")
+        counts = entry.get("pair_counts") or {}
+        for key in ("psh", "ppc", "pnc"):
+            if counts.get(key) != construction["pair_counts"][key]:
+                wrong.append(f"{clone_id}.pair_counts.{key}: node {counts.get(key)}, "
+                             f"construction {construction['pair_counts'][key]}")
+    if wrong:
+        return FAIL, f"{len(wrong)} metric(s) disagree with the construction: {wrong[:3]}"
+    total = sum(len(c["psh_terms"]) for c in want.values())
+    return PASS, (f"PSH, PPC and PNC agree with the construction on {len(want)} clone(s) "
+                  f"to 1e-6, over {total} hand-stated pair term(s)")
+
+
+def vicinity_membership_matches_construction(view, spec):
+    """The CDR vicinity holds exactly the residues the 4 A and 7.5 A rules put in it.
+
+    Membership is upstream of every sum, so a vicinity that is right by accident -- too
+    many residues, one of which contributes nothing -- would pass a metric check. The
+    construction names the members, so this compares sets rather than sizes.
+    """
+    detail = _detail(view)
+    if detail is None:
+        return FAIL, "node 03 wrote no developability.json"
+    want = view.expected.get("clones") or {}
+    broken = _exposure_disagreements(detail, want)
+    if broken:
+        return FAIL, f"the exposed set disagrees, so vicinity cannot be judged: {broken[:3]}"
+
+    wrong = []
+    for clone_id, construction in want.items():
+        entry = detail["clones"][clone_id]
+        rows = _per_residue(entry)
+        reported = {label for label, row in rows.items() if row.get("in_cdr_vicinity")}
+        expected = set(construction["cdr_vicinity"])
+        for label in sorted(expected - reported):
+            wrong.append(f"{clone_id}/{label}: construction puts it in the vicinity, node does not")
+        for label in sorted(reported - expected):
+            wrong.append(f"{clone_id}/{label}: node puts it in the vicinity, construction does not")
+        if entry.get("cdr_vicinity_seeds") != len(construction["cdr_vicinity_seeds"]):
+            wrong.append(f"{clone_id}: {entry.get('cdr_vicinity_seeds')} seed(s) reported, "
+                         f"{len(construction['cdr_vicinity_seeds'])} constructed")
+    if wrong:
+        return FAIL, f"{len(wrong)} vicinity disagreement(s): {wrong[:3]}"
+    sizes = ", ".join(f"{k}={len(v['cdr_vicinity'])}" for k, v in want.items())
+    return PASS, f"the vicinity is exactly the constructed set on every clone ({sizes})"
+
+
+def exposure_boundary_is_inclusive(view, spec):
+    """A residue reported at exactly the 7.5% threshold is in the exposed set.
+
+    Exposure decides membership of every sum, so that one comparison moves every number
+    node 03 reports. Three clones differ only in cage radius. `boundary_below` and
+    `boundary_at` are adjacent measurable values -- 71 sphere points of area against 72 --
+    with the threshold between them, and `boundary_at`'s true exposure of 0.075457 is what
+    node 03 prints, rounded, as exactly **0.075**. So the output itself shows a residue on
+    the threshold, and this says whether it counted.
+
+    Two things it deliberately does not claim. It cannot distinguish `>=` from `>` in the
+    source: the comparison runs on the unrounded value, which is above the threshold either
+    way, and no cage radius lands on 0.075 exactly because SASA is quantised. And it cannot
+    resolve anything finer than the three decimals node 03 reports, so a residue whose
+    reported exposure sits within half a rounding step of the threshold is left unjudged
+    rather than guessed at -- which is also why the consistency sweep below carries a band.
+    """
+    detail = _detail(view)
+    if detail is None:
+        return FAIL, "node 03 wrote no developability.json"
+    boundary = view.expected.get("boundary")
+    if not boundary or not boundary.get("sides"):
+        return FAIL, "the expectation carries no boundary construction"
+
+    threshold = boundary["threshold"]
+    target = boundary["caged_residue"]
+    # Half a rounding step. Inside this band of the threshold, a reported value cannot be
+    # placed on either side of the comparison, so nothing is asserted about it.
+    band = boundary.get("reporting_precision", 0.001) / 2.0
+
+    seen = {}
+    for side in boundary["sides"]:
+        clone_id = side["clone_id"]
+        entry = (detail.get("clones") or {}).get(clone_id)
+        if entry is None:
+            return FAIL, f"{clone_id} is not in developability.json"
+        row = _per_residue(entry).get(target)
+        if row is None:
+            return FAIL, f"{clone_id}: no per-residue record for {target}"
+        reported = row.get("relative_exposure")
+        exposed = bool(row.get("exposed"))
+        if reported is None:
+            return FAIL, f"{clone_id}/{target}: no relative_exposure reported"
+        seen[clone_id] = (reported, exposed)
+
+        # The construction must still measure what it was built to measure. If biotite's
+        # numbers move, this says re-measure the fixture rather than failing as though
+        # node 03 had broken.
+        if abs(reported - side["reported_relative_exposure"]) > 1e-9:
+            return FAIL, (f"the construction no longer measures what it did: "
+                          f"{clone_id}/{target} reports {reported} where cage radius "
+                          f"{side['cage_radius']} measured "
+                          f"{side['reported_relative_exposure']}. Re-measure the cage "
+                          f"radii in make_models.py")
+        if exposed != side["must_be_exposed"]:
+            return FAIL, (f"{clone_id}/{target} reports relative exposure {reported} "
+                          f"against a {threshold} threshold and is "
+                          f"{'exposed' if exposed else 'buried'}; the construction says "
+                          f"it must be "
+                          f"{'exposed' if side['must_be_exposed'] else 'buried'}")
+
+    # The headline: the residue printed at the threshold is included.
+    at = next((s for s in boundary["sides"]
+               if abs(s["reported_relative_exposure"] - threshold) < 1e-9), None)
+    if at is None:
+        return FAIL, ("no side of this construction reports exactly the threshold, so the "
+                      "inclusive case is untested. Re-measure the cage radii")
+    if not seen[at["clone_id"]][1]:
+        return FAIL, (f"{at['clone_id']}/{target} is reported at exactly {threshold}, the "
+                      f"threshold itself, and excluded from the exposed set")
+
+    # Every other residue in every clone must agree with the rule as this suite states it,
+    # outside the band where rounding makes the question unanswerable.
+    inconsistent, unresolved = [], 0
+    for side in boundary["sides"]:
+        entry = detail["clones"][side["clone_id"]]
+        for label, row in _per_residue(entry).items():
+            reported = row.get("relative_exposure")
+            if reported is None:
+                continue
+            if abs(reported - threshold) <= band:
+                unresolved += 1
+                continue
+            if bool(row.get("exposed")) != (reported > threshold):
+                inconsistent.append(f"{side['clone_id']}/{label}={reported}")
+    if inconsistent:
+        return FAIL, (f"{len(inconsistent)} residue(s) are classified against their own "
+                      f"reported exposure: {inconsistent[:3]}")
+
+    tight = boundary.get("tightest_pair") or []
+    gap = (abs(seen[tight[0]][0] - seen[tight[1]][0]) if len(tight) == 2 else None)
+    return PASS, (f"{target} reported at {seen[at['clone_id']][0]} -- the {threshold} "
+                  f"threshold exactly -- and counted as exposed; "
+                  + (f"{tight[0]} and {tight[1]} differ by {gap:.3f} across it; "
+                     if gap is not None else "")
+                  + f"{unresolved} residue(s) inside the rounding band left unjudged")
+
+
+def salt_bridge_substitution_visible_end_to_end(view, spec):
+    """0.3 A across the 3.2 A cutoff moves PSH, PPC, PNC and the bridge count.
+
+    A bridged residue takes glycine's hydrophobicity and zero charge, which raises PSH and
+    drops PPC and PNC to zero, because a zero weight leaves the sum entirely. If the two
+    clones agreed, the substitution would be unreachable from outside the node.
+    """
+    detail = _detail(view)
+    if detail is None:
+        return FAIL, "node 03 wrote no developability.json"
+    want = view.expected
+    bridged_id, unbridged_id = want.get("bridged_clone"), want.get("unbridged_clone")
+    clones = detail.get("clones") or {}
+    if bridged_id not in clones or unbridged_id not in clones:
+        return FAIL, f"expected both {bridged_id} and {unbridged_id} in developability.json"
+
+    def value(clone_id, name):
+        entry = clones[clone_id]
+        if name == "n_salt_bridges":
+            return len(entry.get("salt_bridges") or [])
+        return (entry.get("metrics") or {}).get(name)
+
+    same = [name for name in want["must_differ"]
+            if value(bridged_id, name) == value(unbridged_id, name)]
+    if same:
+        return FAIL, (f"{same} identical across a 0.3 A edit that crosses the "
+                      f"{want['cutoff']} A cutoff, so the substitution is invisible")
+
+    wrong = []
+    for clone_id in (bridged_id, unbridged_id):
+        construction = want["clones"][clone_id]
+        for name in ("psh_cdr_vicinity", "ppc_cdr_vicinity", "pnc_cdr_vicinity"):
+            reported = value(clone_id, name)
+            if reported is None or abs(reported - construction[name]) > 1e-6:
+                wrong.append(f"{clone_id}.{name}: node {reported}, "
+                             f"construction {construction[name]}")
+        rows = _per_residue(clones[clone_id])
+        for label in construction["cdr_vicinity"]:
+            row = rows.get(label) or {}
+            should_be_bridged = label in construction["bridged_residues"]
+            if bool(row.get("salt_bridged")) != should_be_bridged:
+                wrong.append(f"{clone_id}/{label}: salt_bridged "
+                             f"{row.get('salt_bridged')}, construction {should_be_bridged}")
+            if should_be_bridged and row.get("charge") != 0.0:
+                wrong.append(f"{clone_id}/{label}: bridged but charge {row.get('charge')}, "
+                             f"which should be neutralised to 0.0")
+    if wrong:
+        return FAIL, f"{len(wrong)} disagreement(s) with the construction: {wrong[:3]}"
+    return PASS, (f"PSH {value(bridged_id, 'psh_cdr_vicinity'):.4f} -> "
+                  f"{value(unbridged_id, 'psh_cdr_vicinity'):.4f}, PPC and PNC "
+                  f"{value(bridged_id, 'ppc_cdr_vicinity')} -> "
+                  f"{value(unbridged_id, 'ppc_cdr_vicinity')}, bridges "
+                  f"{value(bridged_id, 'n_salt_bridges')} -> "
+                  f"{value(unbridged_id, 'n_salt_bridges')}, all from a 0.3 A edit")
+
+
+def n_salt_bridges_matches_probe(view, spec):
+    """The bridges node 03 reports are the ones an independent parser finds in the model.
+
+    probe_model.py reads the PDB off its fixed columns with its own distance arithmetic, so
+    this does not check the code with the code. It is also the only check here that reads
+    the staged input rather than the output, which is what makes it a measurement.
+    """
+    if probe_model is None:
+        return FAIL, "probe_model.py could not be imported, so no independent measurement"
+    detail = _detail(view)
+    if detail is None:
+        return FAIL, "node 03 wrote no developability.json"
+    entry = view.node(NODE_03)
+    if entry is None:
+        return FAIL, "node 03 did not run in this case"
+
+    wrong = []
+    for clone_id, construction in (view.expected.get("clones") or {}).items():
+        path = os.path.join(entry["dir"], "inputs", "models", f"{clone_id}.pdb")
+        if not os.path.exists(path):
+            wrong.append(f"{clone_id}: no staged model at inputs/models/{clone_id}.pdb")
+            continue
+        probed = probe_model.salt_bridge_candidates(probe_model.parse_pdb(path))
+        reported = (detail.get("clones") or {}).get(clone_id, {}).get("salt_bridges") or []
+        if len(probed) != len(reported):
+            wrong.append(f"{clone_id}: probe finds {len(probed)} bridge(s), node reports "
+                         f"{len(reported)}")
+            continue
+        if len(probed) != construction["n_salt_bridges"]:
+            wrong.append(f"{clone_id}: probe finds {len(probed)}, construction says "
+                         f"{construction['n_salt_bridges']}")
+            continue
+        probe_distances = sorted(round(float(pair["distance"]), 2) for pair in probed)
+        node_distances = sorted(round(float(pair["distance"]), 2) for pair in reported)
+        if probe_distances != node_distances:
+            wrong.append(f"{clone_id}: probe distances {probe_distances}, node "
+                         f"{node_distances}")
+    if wrong:
+        return FAIL, f"{len(wrong)} clone(s) disagree with the probe: {wrong[:3]}"
+    counted = sum(c["n_salt_bridges"] for c in (view.expected.get("clones") or {}).values())
+    return PASS, (f"the probe's own parser finds the same {counted} salt bridge(s) at the "
+                  f"same distances as node 03, across "
+                  f"{len(view.expected.get('clones') or {})} clone(s)")
+
+
+def sfvcsp_sign_follows_the_chains(view, spec):
+    """SFvCSP is the signed product of the two chains' exposed charge, not their magnitude.
+
+    Every clone here is built to |6|, so a node that reported the right magnitude with the
+    wrong sign would pass any check that compared absolute values. The chain sums are
+    checked too: the product is right for the wrong reason if both chains are wrong.
+    """
+    detail = _detail(view)
+    if detail is None:
+        return FAIL, "node 03 wrote no developability.json"
+    want = view.expected.get("sfvcsp") or {}
+    if not want:
+        return FAIL, "the expectation names no SFvCSP values"
+
+    wrong = []
+    for clone_id, expected in want.items():
+        entry = (detail.get("clones") or {}).get(clone_id)
+        if entry is None:
+            wrong.append(f"{clone_id}: not in developability.json")
+            continue
+        reported = (entry.get("metrics") or {}).get("sfvcsp")
+        if reported is None or abs(reported - expected) > 1e-6:
+            wrong.append(f"{clone_id}: node {reported}, construction {expected}")
+        charges = entry.get("chain_surface_charge") or {}
+        built = view.expected["clones"][clone_id]["chain_surface_charge"]
+        for chain in ("H", "L"):
+            if abs(float(charges.get(chain, 0.0)) - float(built[chain])) > 1e-6:
+                wrong.append(f"{clone_id}: chain {chain} surface charge "
+                             f"{charges.get(chain)}, construction {built[chain]}")
+        if reported is not None and expected != 0:
+            if (reported > 0) != (expected > 0):
+                wrong.append(f"{clone_id}: sign is {'+' if reported > 0 else '-'}, "
+                             f"construction says {'+' if expected > 0 else '-'}")
+    if wrong:
+        return FAIL, f"{len(wrong)} SFvCSP disagreement(s): {wrong[:3]}"
+    signs = ", ".join(f"{k}={v:+g}" for k, v in sorted(want.items()))
+    return PASS, f"every SFvCSP matches the constructed signed product ({signs})"
+
+
+def sfvcsp_invariant_under_chain_relabelling(view, spec):
+    """Exchanging which chain is heavy must not move a product of two chain sums.
+
+    The pair named here is the same molecule twice with H and L swapped. A node that summed
+    only one chain, or that applied the chains in a fixed order to something that is not
+    commutative, separates them.
+    """
+    detail = _detail(view)
+    if detail is None:
+        return FAIL, "node 03 wrote no developability.json"
+    pair = view.expected.get("relabelled_pair") or []
+    if len(pair) != 2:
+        return FAIL, "the expectation does not name a relabelled pair"
+    first, second = pair
+    clones = detail.get("clones") or {}
+    for clone_id in pair:
+        if clone_id not in clones:
+            return FAIL, f"{clone_id} is not in developability.json"
+
+    one = (clones[first].get("metrics") or {}).get("sfvcsp")
+    other = (clones[second].get("metrics") or {}).get("sfvcsp")
+    if one is None or other is None:
+        return FAIL, f"SFvCSP missing on {first if one is None else second}"
+    if abs(one - other) > 1e-6:
+        return FAIL, (f"{first} reports {one} and {second} reports {other}; these are the "
+                      f"same charges with the chain labels exchanged and a product cannot "
+                      f"tell them apart")
+
+    # And the relabelling really is one: the chain sums must be swapped, not equal.
+    a = clones[first].get("chain_surface_charge") or {}
+    b = clones[second].get("chain_surface_charge") or {}
+    if abs(float(a.get("H", 0)) - float(b.get("L", 0))) > 1e-6 or \
+       abs(float(a.get("L", 0)) - float(b.get("H", 0))) > 1e-6:
+        return FAIL, (f"the pair is not a relabelling: {first} carries {a} and {second} "
+                      f"carries {b}, which are not each other's swap")
+    return PASS, (f"{first} and {second} both report {one}, with chain charges "
+                  f"{a.get('H')}/{a.get('L')} and {b.get('H')}/{b.get('L')}")
+
+
+def sfvcsp_undefined_for_nanobody(view, spec):
+    """A nanobody's SFvCSP is null, not the 0.0 an absent chain would multiply to.
+
+    Zero sits inside SFvCSP's green band, so reporting it is worse than reporting nothing:
+    every nanobody would pass the gate. The heavy chain here carries +3, so 0.0 is
+    distinguishable from any real answer.
+    """
+    detail = _detail(view)
+    if detail is None:
+        return FAIL, "node 03 wrote no developability.json"
+    clone_id = next(iter(view.expected.get("clones") or {}), None)
+    if clone_id is None:
+        return FAIL, "the expectation names no clone"
+    entry = (detail.get("clones") or {}).get(clone_id)
+    if entry is None:
+        return FAIL, f"{clone_id} is not in developability.json"
+
+    reported = (entry.get("metrics") or {}).get("sfvcsp", "missing")
+    if reported is not None:
+        return FAIL, (f"SFvCSP reported as {reported!r} for a nanobody; an absent light "
+                      f"chain sums to zero and zero is inside the green band, so this "
+                      f"passes the gate for the worst possible reason")
+    if (entry.get("flags") or {}).get("sfvcsp") != "":
+        return FAIL, (f"the SFvCSP flag reads "
+                      f"{(entry.get('flags') or {}).get('sfvcsp')!r} on a metric that is "
+                      f"undefined")
+    charges = entry.get("chain_surface_charge") or {}
+    want_heavy = view.expected.get("heavy_surface_charge")
+    if want_heavy is not None and abs(float(charges.get("H", 0)) - want_heavy) > 1e-6:
+        return FAIL, (f"heavy-chain surface charge {charges.get('H')}, construction "
+                      f"{want_heavy}; without it 0.0 would not be distinguishable")
+    rows = view.rows(NODE_03, "developability.csv") or []
+    cell = next((r.get("sfvcsp") for r in rows if r.get("clone_id") == clone_id), None)
+    if cell not in ("", None):
+        return FAIL, f"developability.csv carries sfvcsp={cell!r} rather than an empty cell"
+    if not entry.get("nanobody_thresholds_not_calibrated"):
+        return FAIL, "the record does not say the nanobody thresholds are uncalibrated"
+    return PASS, (f"SFvCSP is null with an empty flag and an empty CSV cell, against a "
+                  f"heavy chain carrying {charges.get('H')}")
+
+
+def dry_run_resolves_the_real_settings(view, spec):
+    """Node 05's --dry-run resolves what the real path resolves, and writes nothing.
+
+    The dry run is how the rest of this suite reaches nodes 06 and 07 without AbLang2, so a
+    dry run that resolved a different scan_region than the real path would make every
+    downstream case test a configuration that never runs. It must also leave ./outputs
+    empty: anything written is work it claimed to skip.
+    """
+    entry = view.node(NODE_05)
+    if entry is None:
+        return FAIL, "node 05 did not run in this case"
+    want = view.expected.get("dry_run") or {}
+    if "--dry-run" not in (entry.get("args") or []):
+        return FAIL, f"node 05 was not given --dry-run; args were {entry.get('args')}"
+    if entry.get("rc") != 0:
+        return FAIL, f"the dry run exited {entry.get('rc')}"
+    stdout = entry.get("stdout") or ""
+    if "Dry run requested" not in stdout:
+        return FAIL, "the node never said it was skipping the weights"
+
+    match = re.search(r"Resolved settings: (\{.*?\n\})", stdout, re.S)
+    if not match:
+        return FAIL, "the dry run printed no resolved settings block"
+    try:
+        settings = json.loads(match.group(1))
+    except ValueError as exc:
+        return FAIL, f"the resolved settings block is not JSON: {exc}"
+
+    missing = [key for key in want.get("settings_keys", []) if key not in settings]
+    if missing:
+        return FAIL, (f"the dry run resolved {len(settings)} setting(s) and is missing "
+                      f"{missing}, so it does not reach the real resolution path")
+    if settings.get("scan_region") != want.get("scan_region"):
+        return FAIL, (f"scan_region resolved to {settings.get('scan_region')!r} where the "
+                      f"case passed {want.get('scan_region')!r}")
+    for key in ("n_clones", "n_motifs"):
+        if key in want and settings.get(key) != want[key]:
+            return FAIL, (f"{key} resolved to {settings.get(key)}, construction says "
+                          f"{want[key]}")
+    if not settings.get("ablang2_version"):
+        return FAIL, ("no ablang2_version in the resolved settings, so the dry run did not "
+                      "reach the installed package")
+    if want.get("must_write_nothing") and (entry.get("produced") or []):
+        return FAIL, (f"the dry run wrote {entry['produced']}, which is work it said it "
+                      f"was skipping")
+    return PASS, (f"{len(settings)} setting(s) resolved including ablang2 "
+                  f"{settings['ablang2_version']}, scan_region "
+                  f"{settings['scan_region']!r}, and nothing written")
+
 
 CHECKS = {
     "every_node_produced_its_declared_outputs": every_node_produced_its_declared_outputs,
     "annotation_covers_every_seeded_clone": annotation_covers_every_seeded_clone,
     "the_chain_is_joined_on_clone_id_end_to_end": the_chain_is_joined_on_clone_id_end_to_end,
+    "psh_matches_construction": psh_matches_construction,
+    "vicinity_membership_matches_construction":
+        vicinity_membership_matches_construction,
+    "exposure_boundary_is_inclusive": exposure_boundary_is_inclusive,
+    "salt_bridge_substitution_visible_end_to_end":
+        salt_bridge_substitution_visible_end_to_end,
+    "n_salt_bridges_matches_probe": n_salt_bridges_matches_probe,
+    "sfvcsp_sign_follows_the_chains": sfvcsp_sign_follows_the_chains,
+    "sfvcsp_invariant_under_chain_relabelling":
+        sfvcsp_invariant_under_chain_relabelling,
+    "sfvcsp_undefined_for_nanobody": sfvcsp_undefined_for_nanobody,
+    "dry_run_resolves_the_real_settings": dry_run_resolves_the_real_settings,
     "no_node_reached_the_network": no_node_reached_the_network,
     "the_scan_proposed_for_every_clone_it_was_given":
         the_scan_proposed_for_every_clone_it_was_given,
@@ -1316,6 +1825,176 @@ def x_rewrite_a_proposal_wild_type(copy, shadow):
     return None
 
 
+def _edit_dev_json(shadow, mutate):
+    """Apply `mutate(payload)` to node 03's developability.json, if this case has one."""
+    path = _out(shadow, NODE_03, "developability.json")
+    if not path:
+        return False
+    _edit_json(path, mutate)
+    return True
+
+
+def x_inflate_psh(copy, shadow):
+    """One clone's PSH moved by a tenth -- the shape of a wrong pair weight or distance."""
+    moved = [None]
+
+    def mutate(payload):
+        for clone_id, entry in (payload.get("clones") or {}).items():
+            metrics = entry.get("metrics") or {}
+            if metrics.get("psh_cdr_vicinity") is not None:
+                metrics["psh_cdr_vicinity"] += 0.1
+                moved[0] = clone_id
+                return
+    if not _edit_dev_json(shadow, mutate) or moved[0] is None:
+        return None
+    return f"{moved[0]} PSH raised by 0.1 in developability.json"
+
+
+def x_drop_a_vicinity_member(copy, shadow):
+    """One residue dropped from the CDR vicinity, with the metrics left alone."""
+    dropped = [None]
+
+    def mutate(payload):
+        for clone_id, entry in (payload.get("clones") or {}).items():
+            for row in entry.get("per_residue") or []:
+                if row.get("in_cdr_vicinity"):
+                    row["in_cdr_vicinity"] = False
+                    dropped[0] = f"{clone_id}/{row['chain']}{row['position']}"
+                    return
+    if not _edit_dev_json(shadow, mutate) or dropped[0] is None:
+        return None
+    return f"{dropped[0]} removed from the CDR vicinity"
+
+
+def x_flip_the_exposure_verdict(copy, shadow):
+    """One residue's exposed flag flipped against its own reported relative exposure."""
+    flipped = [None]
+
+    def mutate(payload):
+        for clone_id, entry in (payload.get("clones") or {}).items():
+            for row in entry.get("per_residue") or []:
+                if row.get("relative_exposure") is not None:
+                    row["exposed"] = not row.get("exposed")
+                    flipped[0] = f"{clone_id}/{row['chain']}{row['position']}"
+                    return
+    if not _edit_dev_json(shadow, mutate) or flipped[0] is None:
+        return None
+    return f"{flipped[0]} exposure verdict flipped"
+
+
+def x_equalise_the_salt_bridge_clones(copy, shadow):
+    """Both clones reporting the bridged answer, as a node ignoring the cutoff would."""
+    done = [False]
+
+    def mutate(payload):
+        clones = payload.get("clones") or {}
+        if len(clones) != 2:
+            return
+        first, second = sorted(clones)
+        source = (clones[first].get("metrics") or {})
+        target = (clones[second].get("metrics") or {})
+        for name in ("psh_cdr_vicinity", "ppc_cdr_vicinity", "pnc_cdr_vicinity"):
+            if name in source:
+                target[name] = source[name]
+        clones[second]["salt_bridges"] = list(clones[first].get("salt_bridges") or [])
+        done[0] = True
+    if not _edit_dev_json(shadow, mutate) or not done[0]:
+        return None
+    return "both salt-bridge clones report the same metrics and bridge list"
+
+
+def x_drop_a_salt_bridge_record(copy, shadow):
+    """A bridge the model contains, missing from what the node says it found."""
+    dropped = [None]
+
+    def mutate(payload):
+        for clone_id, entry in (payload.get("clones") or {}).items():
+            bridges = entry.get("salt_bridges") or []
+            if bridges:
+                bridges.pop()
+                dropped[0] = clone_id
+                return
+    if not _edit_dev_json(shadow, mutate) or dropped[0] is None:
+        return None
+    return f"one salt bridge dropped from {dropped[0]}'s record"
+
+
+def x_flip_an_sfvcsp_sign(copy, shadow):
+    """One SFvCSP negated: the right magnitude from the wrong product."""
+    flipped = [None]
+
+    def mutate(payload):
+        for clone_id, entry in (payload.get("clones") or {}).items():
+            metrics = entry.get("metrics") or {}
+            if metrics.get("sfvcsp"):
+                metrics["sfvcsp"] = -metrics["sfvcsp"]
+                flipped[0] = clone_id
+                return
+    if not _edit_dev_json(shadow, mutate) or flipped[0] is None:
+        return None
+    return f"{flipped[0]} SFvCSP sign flipped"
+
+
+def x_break_the_relabelling_pair(copy, shadow):
+    """The two relabelled clones disagreeing, as a non-commutative implementation would.
+
+    Aimed at the pair the fixture pre-registered rather than at whichever clone sorts
+    first. The first version of this corruption moved an unrelated clone, and the judge
+    correctly called the check it was meant to falsify VACUOUS -- a corruption that cannot
+    reach the thing a check looks at proves nothing about the check.
+    """
+    pair = (shadow.get("expected") or {}).get("relabelled_pair") or []
+    if len(pair) != 2:
+        return None
+    changed = [None]
+
+    def mutate(payload):
+        clones = payload.get("clones") or {}
+        for clone_id in pair:
+            metrics = (clones.get(clone_id) or {}).get("metrics") or {}
+            if metrics.get("sfvcsp") is not None:
+                metrics["sfvcsp"] = metrics["sfvcsp"] + 1.0
+                changed[0] = clone_id
+                return
+    if not _edit_dev_json(shadow, mutate) or changed[0] is None:
+        return None
+    return (f"{changed[0]} SFvCSP moved by 1.0, so the relabelled pair "
+            f"{pair} no longer agrees")
+
+
+def x_zero_the_nanobody_sfvcsp(copy, shadow):
+    """The exact defect the nanobody case exists for: null reported as a green 0.0."""
+    done = [None]
+
+    def mutate(payload):
+        for clone_id, entry in (payload.get("clones") or {}).items():
+            metrics = entry.get("metrics") or {}
+            if "sfvcsp" in metrics and metrics["sfvcsp"] is None:
+                metrics["sfvcsp"] = 0.0
+                (entry.get("flags") or {})["sfvcsp"] = "green"
+                done[0] = clone_id
+                return
+    if not _edit_dev_json(shadow, mutate) or done[0] is None:
+        return None
+    return f"{done[0]} SFvCSP reported as 0.0/green rather than undefined"
+
+
+def x_rewrite_the_dry_run_settings(copy, shadow):
+    """The dry run reporting a scan_region the case never asked for."""
+    for entry in shadow["nodes"]:
+        if entry["node"] != NODE_05:
+            continue
+        stdout = entry.get("stdout") or ""
+        if '"scan_region"' not in stdout:
+            return None
+        entry["stdout"] = stdout.replace('"scan_region": "cdrh3"',
+                                         '"scan_region": "cdr"')
+        if entry["stdout"] == stdout:
+            return None
+        return "the dry run's recorded scan_region rewritten to cdr"
+    return None
+
+
 def x_blank_the_node_logs(copy, shadow):
     """A node that did its work and said nothing about it."""
     for entry in shadow["nodes"]:
@@ -1419,6 +2098,15 @@ CORRUPTIONS = [
     ("claim-an-undeclared-write", x_claim_an_undeclared_write),
     ("claim-exit-zero", x_claim_exit_zero),
     ("claim-exit-one", x_claim_exit_one),
+    ("inflate-psh", x_inflate_psh),
+    ("drop-a-vicinity-member", x_drop_a_vicinity_member),
+    ("flip-the-exposure-verdict", x_flip_the_exposure_verdict),
+    ("equalise-the-salt-bridge-clones", x_equalise_the_salt_bridge_clones),
+    ("drop-a-salt-bridge-record", x_drop_a_salt_bridge_record),
+    ("flip-an-sfvcsp-sign", x_flip_an_sfvcsp_sign),
+    ("break-the-relabelling-pair", x_break_the_relabelling_pair),
+    ("zero-the-nanobody-sfvcsp", x_zero_the_nanobody_sfvcsp),
+    ("rewrite-the-dry-run-settings", x_rewrite_the_dry_run_settings),
     ("blank-the-node-logs", x_blank_the_node_logs),
     ("fail-every-clone-in-the-scan", x_fail_every_clone_in_the_scan),
     ("rewrite-a-proposal-wild-type", x_rewrite_a_proposal_wild_type),

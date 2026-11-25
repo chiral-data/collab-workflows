@@ -13,13 +13,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nodes; Gate B has not been started** (7 nodes: 01-annotate, 02-model-fv, 03-developability,
   04-humanness, 05-mutate-scan, 06-rank, 07-report). Every node runs inside
   `antibody-triage:2026_11_11` through its own `run.sh` with `--network none`, judged from the
-  tree it leaves on disk: 16 cases, 78 checks, 0 FAIL, 0 gap, 30 of 30 passing checks
-  falsified by one of 35 corruptions with nothing VACUOUS, and 7 of 7 declared nodes
-  exercised. A fifth Gate A item was added to make that claim mean something -- it reads the
+  tree it leaves on disk: 22 cases, 105 checks, 0 FAIL, 0 gap, 39 of 39 passing checks
+  falsified by one of 44 corruptions with nothing VACUOUS, 7 of 7 declared nodes exercised,
+  and nothing blocked. A fifth Gate A item was added to make that claim mean something -- it reads the
   node list off the directory tree and fails on any declared node no case ran, because the
   first time this suite printed a met gate it had run two nodes of seven and satisfied every
   other item. What Gate A does not establish is that any number here is the number TAP
   defines; that is Gate B's job and no control has been run.
+  - **Node 03's arithmetic is checked against an independent computation.**
+    `tests/make_models.py` builds Fv structures atom by atom and computes PSH, PPC, PNC, the
+    salt-bridge set, the CDR vicinity and SFvCSP itself, from Kyte-Doolittle and Tien tables
+    transcribed from the papers rather than imported from the node or from biopython. Node 03
+    agrees to 1e-6 on every clone. Three facts measured in the image make the construction
+    sound: a residue carrying a single heavy atom gets a real ProtOr radius and is not NaN; a
+    lone atom measures 1.048 of its Tien reference so everything placed more than ~3 A apart
+    is comfortably exposed; and a residue caged by twelve others can be driven to any chosen
+    exposure, including exactly 0.00. Six pre-registered cases that had been unimplementable
+    now run, and nine checks that had no implementation have one -- PSH as four written-out
+    pair terms (0.5991935); the salt-bridge substitution moving PSH 0.7649 -> 0.3669 while
+    PPC and PNC go 0.0 -> 0.04 across a 0.3 A edit; a residue node 03 reports at exactly the
+    0.075 exposure threshold being counted as exposed, with the adjacent measurable value one
+    sphere point below it excluded; SFvCSP's sign following the chains and surviving a
+    relabelling, over four clones all built to |6| so magnitude cannot mask a sign error; a
+    nanobody reporting null rather than the green 0.0 an absent chain multiplies to; and node
+    05's dry run resolving all nine real settings while writing nothing. What none of it
+    establishes is that these are TAP's numbers: two readings of one formula can agree and
+    both differ from the paper. That is D1 and D4, and both are unrun.
+  - Inclusivity at exact equality is not constructible and is not claimed. SASA is quantised
+    at 0.13519 A^2 for a lone carbon, so no geometry puts a relative exposure on 0.075
+    exactly and the suite cannot see whether the source says `>=` or `>`. Recorded in
+    tests/README.md under Known gaps rather than asserted.
   - **Two defects came out of the first seven-node run, neither reachable by reading.** Node
     05 handed AbLang2 a joined `"VH|VL"` string where its paired model takes a
     `[heavy, light]` pair, so it raised ValueError on 100% of the clones it was ever given --
@@ -111,9 +134,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     checks, and an expectation keeps `"status": "open"` only until a fix closes it (31 of 69
     are now enforced). `run_fixtures.py` stages and runs and judges nothing;
     `check_fixtures.py` judges a tree on disk and runs nothing, so the same tree can be
-    re-judged after an expectation changes. 16 cases run in the image over all seven nodes:
-    78 checks, zero failures, zero gaps, and every passing check broken on purpose by one of
-    35 corruptions (30 of 30 falsified, nothing vacuous). Staging emulates Silva by resolving
+    re-judged after an expectation changes. 22 cases run in the image over all seven nodes:
+    105 checks, zero failures, zero gaps, and every passing check broken on purpose by one of
+    44 corruptions (39 of 39 falsified, nothing vacuous). Staging emulates Silva by resolving
     each DECLARED input by basename, so a declaration that matches nothing is reported rather
     than becoming an empty directory and a green run.
   - Running it found four defects that reading had not. Nodes 03 and 07 declared
