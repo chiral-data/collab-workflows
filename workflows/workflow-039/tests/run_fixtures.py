@@ -87,6 +87,13 @@ RECIPES = {
     "node-06-joins-on-clone-id-and-honours-its-documented-fallback": {
         "case": "rank_order_explicit", "nodes": [NODE_06], "top_n": 10,
     },
+    "the-bundled-panel-end-to-end-through-every-node": {
+        "case": "none",
+        "nodes": ["01-annotate", "02-model-fv", "03-developability", "04-humanness",
+                  "05-mutate-scan", "06-rank", "07-report"],
+        "top_n": 10,
+        "seed": {"01-annotate": ["input_files/example_panel.csv"]},
+    },
     "the-report-renders-every-flag-state-and-both-caveats": {
         "case": "rank_order_explicit", "nodes": [NODE_06, NODE_07], "top_n": 10,
     },
@@ -104,12 +111,23 @@ def ports(node, key):
     """A node's declared `inputs` or `outputs`, read out of its own job.toml."""
     path = os.path.join(WF, node, ".chiral", "job.toml")
     text = open(path).read()
-    match = re.search(r"^%s\s*=\s*\[(.*?)^\]" % key, text, re.S | re.M)
+    # [^\]]* and not .*?^\] -- the latter requires a closing bracket at the start of a
+    # line, so against an inline `inputs = []` it runs straight past and captures the NEXT
+    # list. That is not hypothetical: it is how this function came to report node 01's five
+    # OUTPUTS as its declared inputs, and it had me revert a correct job.toml on the
+    # strength of it. The negated class stops at the first bracket, which is right for both
+    # the inline and the multi-line form.
+    match = re.search(r"^%s\s*=\s*\[([^\]]*)\]" % key, text, re.M)
     if not match:
         raise SystemExit(f"run_fixtures: {node}/.chiral/job.toml declares no {key} list")
     # Strip comments first: the declarations carry reasoning inline and a quoted word in a
     # comment must not be mistaken for a port.
     body = "\n".join(line.split("#", 1)[0] for line in match.group(1).splitlines())
+    if "=" in body:
+        raise SystemExit(
+            f"run_fixtures: parsing {key} out of {node}/.chiral/job.toml captured an "
+            f"assignment, which means the match ran past the end of the list:\n{body[:200]}"
+        )
     return re.findall(r'"([^"]+)"', body)
 
 
@@ -128,6 +146,25 @@ def pool_from(directory):
     for name in sorted(os.listdir(directory)):
         pool[name] = os.path.join(directory, name)
     return pool
+
+
+def seed(node_dir, files):
+    """Put non-port files where a node expects them.
+
+    Node 01 is a root and reads its panel from ./inputs/*.csv, placed there by Silva from
+    the `input_file` param rather than staged from any upstream node. That is not a port,
+    so stage() cannot carry it and the recipe names it explicitly.
+    """
+    inputs = os.path.join(node_dir, "inputs")
+    os.makedirs(inputs, exist_ok=True)
+    placed = []
+    for relative in files:
+        source = os.path.join(WF, relative)
+        if not os.path.exists(source):
+            raise SystemExit(f"run_fixtures: seed file {relative} does not exist under {WF}")
+        shutil.copy2(source, os.path.join(inputs, os.path.basename(relative)))
+        placed.append(relative)
+    return placed
 
 
 def stage(node_dir, node, pool):
@@ -174,35 +211,95 @@ def harvest(node_dir, node, pool):
     return produced, undeclared
 
 
-def run_node(node_dir, node, top_n):
-    script = os.path.join(WF, node, "script.py")
-    environment = {
-        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-        "HOME": os.environ.get("HOME", node_dir),
-        "PARAM_TOP_N": str(top_n),
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
+def image_for(node):
+    """The node's container image, read out of its own job.toml."""
+    text = open(os.path.join(WF, node, ".chiral", "job.toml")).read()
+    match = re.search(r'^\s*image\s*=\s*"([^"]+)"', text, re.M)
+    if not match:
+        raise SystemExit(f"run_fixtures: {node}/.chiral/job.toml declares no container image")
+    return match.group(1)
+
+
+def run_node(node_dir, node, top_n, in_image):
+    """Run one node, on the host or in its declared image.
+
+    The two paths differ in more than where the interpreter lives, and deliberately so.
+
+    On the host this calls `script.py` directly, because that is all a host can do -- the
+    host has no bash contract with Silva and no image.
+
+    In the image it runs `bash run.sh`, which is what Silva's `[scripts] run` actually
+    invokes. That matters: run.sh carries `set -e` and two echo lines, so a node whose
+    script.py works and whose run.sh is broken passes on the host and fails on Silva. A
+    harness that called script.py inside the container would have the image and still not
+    be testing the thing that runs.
+    """
+    if not in_image:
+        script = os.path.join(WF, node, "script.py")
+        environment = {
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "HOME": os.environ.get("HOME", node_dir),
+            "PARAM_TOP_N": str(top_n),
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        started = time.time()
+        result = subprocess.run([sys.executable, "-I", script], cwd=node_dir,
+                                capture_output=True, text=True, env=environment)
+        return {
+            "node": node, "ran_in": "host", "entrypoint": "script.py",
+            "rc": result.returncode, "seconds": round(time.time() - started, 3),
+            "stdout": result.stdout, "stderr": result.stderr,
+        }
+
+    # Silva puts the node's own files in the job directory; mirror that rather than
+    # mounting the repo, so the container sees exactly what a real job sees.
+    for name in ("script.py", "run.sh"):
+        source = os.path.join(WF, node, name)
+        if os.path.exists(source):
+            shutil.copy2(source, os.path.join(node_dir, name))
+
+    image = image_for(node)
+    command = [
+        "docker", "run", "--rm",
+        # The offline boundary, asserted by running rather than by claiming it. Every
+        # weight and database is baked into the image; a node that reaches for the network
+        # fails here instead of on someone's first real run.
+        "--network", "none",
+        "-v", f"{os.path.abspath(node_dir)}:/job",
+        "-w", "/job",
+        "-e", f"PARAM_TOP_N={top_n}",
+        "-e", "PYTHONDONTWRITEBYTECODE=1",
+        image, "bash", "run.sh",
+    ]
     started = time.time()
-    result = subprocess.run([sys.executable, "-I", script], cwd=node_dir,
-                            capture_output=True, text=True, env=environment)
+    result = subprocess.run(command, capture_output=True, text=True)
     return {
-        "node": node,
-        "rc": result.returncode,
-        "seconds": round(time.time() - started, 3),
-        "stdout": result.stdout,
-        "stderr": result.stderr,
+        "node": node, "ran_in": "image", "entrypoint": "run.sh", "image": image,
+        "network": "none",
+        "rc": result.returncode, "seconds": round(time.time() - started, 3),
+        "stdout": result.stdout, "stderr": result.stderr,
     }
 
 
-def run_case(name, recipe, models, root):
+def run_case(name, recipe, models, root, in_image):
     case_id = name if "models" not in recipe else f"{name}--{models}"
     case_dir = os.path.join(root, case_id)
     shutil.rmtree(case_dir, ignore_errors=True)
     os.makedirs(case_dir)
 
-    staging = os.path.join(case_dir, "generated")
-    expected = generate(recipe["case"], staging, models, recipe["top_n"])
-    pool = pool_from(os.path.join(staging, "inputs"))
+    if recipe["case"] == "none":
+        # Nothing synthetic: the real panel goes in at node 01 and every later input is
+        # whatever the node before it actually produced.
+        expected = {"case": "none", "top_n": recipe["top_n"],
+                    "how_the_expectation_was_made": (
+                        "Nothing is constructed. This case runs the bundled panel through "
+                        "all seven nodes and checks that the chain holds together, which "
+                        "is the only claim available without a reference measurement.")}
+        pool = {}
+    else:
+        staging = os.path.join(case_dir, "generated")
+        expected = generate(recipe["case"], staging, models, recipe["top_n"])
+        pool = pool_from(os.path.join(staging, "inputs"))
 
     record = {
         "id": case_id,
@@ -226,11 +323,14 @@ def run_case(name, recipe, models, root):
     for node in recipe["nodes"]:
         node_dir = os.path.join(case_dir, node)
         os.makedirs(os.path.join(node_dir, "outputs"), exist_ok=True)
+        seeded = seed(node_dir, (recipe.get("seed") or {}).get(node, []))
         staged, unstaged = stage(node_dir, node, pool)
-        result = run_node(node_dir, node, recipe["top_n"])
+        result = run_node(node_dir, node, recipe["top_n"], in_image)
         produced, undeclared = harvest(node_dir, node, pool)
-        result.update({"dir": node_dir, "staged": staged, "unstaged": unstaged,
-                       "produced": produced, "undeclared": undeclared})
+        result.update({"dir": node_dir, "seeded": seeded, "staged": staged,
+                       "unstaged": unstaged, "produced": produced,
+                       "undeclared": undeclared,
+                       "declared_outputs": ports(node, "outputs")})
         record["nodes"].append(result)
         if result["rc"] != 0:
             # Downstream nodes are not run on top of a failed one: a cascade of
@@ -261,9 +361,25 @@ def runner():
         return (False, host,
                 "docker is on PATH and does not work, so this is not the image: "
                 + (detail or "docker info exited non-zero with no output"))
-    return (False, host,
-            "docker works here but this runner does not yet drive it; the image path is "
-            "the next round's work, and until then no run from here is Gate A")
+
+    # Docker answers. The image each node declares has to actually be present: pulling it
+    # here would be a different image from the one the declaration names, and a gate that
+    # silently ran against a freshly pulled tag would be judging something nobody built.
+    missing = []
+    for node in sorted({n for recipe in RECIPES.values() for n in recipe["nodes"]}):
+        image = image_for(node)
+        found = subprocess.run(["docker", "image", "inspect", image],
+                               capture_output=True, text=True)
+        if found.returncode != 0:
+            missing.append(f"{node} declares {image}")
+    if missing:
+        return (False, host,
+                "docker works and the declared image is not present, so this ran on the "
+                "host instead of being judged against something that does not exist: "
+                + "; ".join(missing))
+    return (True, f"the image declared by each node, with --network none",
+            "docker works, every declared image is present, and each node ran through its "
+            "own run.sh inside it with no network")
 
 
 def wrap(text, width):
@@ -289,17 +405,42 @@ def main(argv):
             only = argv[index + 1]
 
     fixtures = json.load(open(os.path.join(HERE, "fixtures.json")))
-    declared_host = [entry["name"] for entry in fixtures.get("downstream", [])
-                     if entry.get("tier") == "host" and not entry.get("scope")]
+    is_gate, who, why = runner()
+
+    # Which tiers this run can actually drive. An image-tier case is not skipped silently
+    # on the host -- it is excluded from the plan AND named below, because a case that
+    # quietly does not run is the thing this suite is about.
+    tiers = ("host", "image") if is_gate else ("host",)
+
+    def blocked_on(entry):
+        """The harness capability a case names and does not have yet."""
+        needs = entry.get("needs")
+        if needs and not os.path.exists(os.path.join(HERE, needs)):
+            return needs
+        return None
+
+    candidates = [entry for entry in fixtures.get("downstream", [])
+                  if not entry.get("scope")]
+    declared = [e["name"] for e in candidates
+                if e.get("tier") in tiers and not blocked_on(e)]
+    deferred = [f"{e['name']} (image-tier; this run is not the image)" for e in candidates
+                if e.get("tier") == "image" and not is_gate and not blocked_on(e)]
+    blocked = [f"{e['name']} (needs {blocked_on(e)}, which does not exist)"
+               for e in candidates if blocked_on(e)]
+    deferred = deferred + blocked
+    declared_host = declared
     missing = [name for name in declared_host if name not in RECIPES]
     if missing:
         raise SystemExit(
-            "run_fixtures: fixtures.json declares these host-tier downstream cases and "
-            "this runner has no recipe for them, so they would never run:\n  - "
+            f"run_fixtures: fixtures.json declares these {'/'.join(tiers)}-tier "
+            "downstream cases and this runner has no recipe for them, so they would "
+            "never run:\n  - "
             + "\n  - ".join(missing)
             + "\nA declared case that silently does not run is the \u00a7D1 class. Add a "
               "recipe, give it a scope, or change its tier.")
-    orphan = [name for name in RECIPES if name not in declared_host]
+    deferred_names = {line.split(" (")[0] for line in deferred}
+    orphan = [name for name in RECIPES
+              if name not in declared_host and name not in deferred_names]
     if orphan:
         raise SystemExit(
             "run_fixtures: this runner has recipes for cases fixtures.json does not "
@@ -310,7 +451,6 @@ def main(argv):
         shutil.rmtree(root)
     os.makedirs(root, exist_ok=True)
 
-    is_gate, who, why = runner()
     print("=" * 78)
     if not is_gate:
         print("NOT THE GATE: running on " + who)
@@ -324,7 +464,7 @@ def main(argv):
             continue
         recipe = RECIPES[name]
         for models in recipe.get("models", ["staged"]):
-            record = run_case(name, recipe, models, root)
+            record = run_case(name, recipe, models, root, is_gate)
             records.append(record)
             states = ", ".join(
                 f"{n['node']} rc={n['rc']}"
@@ -344,6 +484,10 @@ def main(argv):
     with open(os.path.join(root, "run.json"), "w") as handle:
         json.dump(payload, handle, indent=2)
     print("=" * 78)
+    if deferred:
+        print(f"{len(deferred)} declared case(s) NOT run by this invocation:")
+        for line in deferred:
+            print(f"  not run   {line}")
     print(f"{len(records)} case(s) staged and run. Nothing was judged here.")
     print(f"Judge it with:  python3 -I tests/check_fixtures.py {root}")
     return 0

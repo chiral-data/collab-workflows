@@ -15,26 +15,33 @@ tags: [antibody-engineering, developability, antibody-numbering, structure-predi
 
 # Workflow 039: Antibody Developability Triage
 
-> **Status: the image builds; two of seven nodes run and pass. Does not meet its own merge
-> gate.** All seven nodes are written and their dependency-free logic is
-> unit-tested (`python3 -I tests/unit_checks.py`, 112 checks in 12 units). **Nodes 06 and 07
-> now also run end to end** on the host over hand-built panels — 15 runs, 69 checks, zero
-> failures, every passing check falsified — because those two import nothing third-party at
-> all. **The image now exists**: `antibody-triage:2026_11_11`, 4.59 GB, with every weight
-> baked and ANARCI numbering a known VH at build time. Nodes 01–05 have still never been
-> run, so no developability number in this workflow has been produced by running it.
+> **Status: Gate A is met in the image, on all seven nodes. Gate B has not been started.**
+> All seven nodes are written, unit-tested (`python3 -I tests/unit_checks.py`, 112 checks in
+> 12 units), and **now run inside the image** — `antibody-triage:2026_11_11`, 4.59 GB, every
+> weight baked, ANARCI numbering a known VH at build time — each through its own `run.sh`
+> with `--network none`. The most recent judged run is **16 cases, 78 checks, 0 FAIL, 0 gap,
+> 30 of 30 passing checks falsified, 7 of 7 nodes exercised**. So the pipeline demonstrably
+> holds together end to end; what no run has yet established is that any number it produces
+> is the number TAP defines, which is Gate B's job.
 >
 > The acceptance criteria are in writing and partly enforced:
 > [tests/README.md](tests/README.md) holds the merge gate and
-> [tests/fixtures.json](tests/fixtures.json) holds 59 cases naming 67 checks, **37
-> implemented, 25 expectations enforced**. Gate A is mechanically met for the host slice and
-> **not met overall**, because five of seven nodes have never run anywhere; Gate B — the
-> controls that can falsify the triage rather than the plumbing — has not been started. See
+> [tests/fixtures.json](tests/fixtures.json) holds 60 cases naming 67 checks, **30
+> implemented in the judge, 31 expectations enforced**. Gate B — the controls that can
+> falsify the triage rather than the plumbing — has not been started, and 5 of its 9 controls
+> are blocked on reference data this repo does not have. See
 > [antibody_triage_pipeline.md](antibody_triage_pipeline.md) for the design rationale, the
 > defect classes the suite is derived from, and the pre-registered controls.
 >
-> Five defects have been found and fixed so far, three of them by running the code rather
-> than reading it: nodes 03 and 07 declared `models/*.pdb`, which Silva matches by basename
+> **Seven defects have been found and fixed so far, five of them by running the code rather
+> than reading it.** The two most recent came from the first run that put all seven nodes in
+> the image, and neither was visible to any amount of reading: node 05 handed AbLang2 a
+> joined `"VH|VL"` string where its paired model takes a `[heavy, light]` pair, so it raised
+> on **100% of clones** while still exiting 0 and writing every declared output; and
+> underneath that, its row-to-residue offsets were computed for `"VH|VL"` when AbLang2 scores
+> `"<VH>|<VL>"`, four characters longer — wrong by one in VH and by three in VL, a defect
+> that could only ever have produced plausible proposals for the wrong residues. The earlier
+> five: nodes 03 and 07 declared `models/*.pdb`, which Silva matches by basename
 > and stages as nothing; node 07's empty-viewer warning could only fire in the harmless
 > case; node 06 preferred its own liability recount over node 01's figure in silence; and
 > `flags.csv` could contradict itself with the explicit count silently winning, which put a
@@ -232,8 +239,13 @@ one. This node needs no structure, so it still produces output for clones whose 
 
 **Goal:** A shortlist of point mutants worth testing.
 
-**Process:** AbLang2 (paired model, VH and VL scored together) gives per-position amino acid
-likelihoods over the region named by `scan_region`. Proposals are ranked by likelihood gain,
+**Process:** AbLang2 (paired model, VH and VL scored together, passed as a `[heavy, light]`
+pair) gives per-position amino acid likelihoods over the region named by `scan_region`. The
+scored rows are indexed against the string AbLang2 formats internally — `"<VH>|<VL>"`, or
+`"<VH>|"` for a nanobody — so the node reads those offsets off AbLang2's own
+`add_extra_tokens` and **verifies** each chain sits where it computed before scoring a single
+position; a clone whose mapping cannot be verified is failed with a reason rather than
+guessed at. Proposals are ranked by likelihood gain,
 then **re-screened** through the liability motifs and the sequence-derived developability rules;
 anything that introduces a new liability is dropped with a recorded reason. Capped at
 `max_mutants_per_clone`. With `mutate_scan = false` the node writes an empty table and records
@@ -492,14 +504,19 @@ python3 -I workflows/workflow-039/tests/run_fixtures.py    # stage and run; judg
 python3 -I workflows/workflow-039/tests/check_fixtures.py  # judge the tree; runs nothing
 ```
 
-15 cases, 69 checks, zero failures, and every passing check broken on purpose by one of 28
-corruptions — 24 of 24 falsified, nothing vacuous. The expected rank order is a hand-written
+16 cases, 78 checks, zero failures, zero gaps, and every passing check broken on purpose by
+one of 35 corruptions — 30 of 30 falsified, nothing vacuous. The expected rank order is a
+hand-written
 column of a table in `make_metrics.py`, not the output of a sort, so it cannot be satisfied by
 agreeing with a bug in the node's own sort key; and each tier of the ranking policy is pinned
 by exactly one adjacent pair, so dropping any tier inverts a pair the judge can name.
 
-That is still not Gate A, and the judge says so on every run: nodes 01–05 have never run, and
-two of seven nodes passing is a statement about a join and a report, not about a measurement.
+A host run is still **not** Gate A and says so in its own banner, because nodes 01–05 import
+`anarci`, `ImmuneBuilder`, `Bio`, `biotite`, `promb` and `ablang2` and cannot run outside the
+image. For the real verdict, run the same two commands with `--in-image` on a machine that has
+`antibody-triage:2026_11_11`; that is what produced the met gate in the status banner above.
+Even then, Gate A is a statement about a join, a report and a chain that holds together — not
+about whether any number is the number TAP defines, which is Gate B's job and unrun.
 
 ### Running on Silva
 

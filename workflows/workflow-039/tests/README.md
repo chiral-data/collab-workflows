@@ -1,10 +1,14 @@
 # workflow-039 test suite — plan and merge gate
 
-**Status: the `unit` section runs. Nothing else does.** `fixtures.json` beside this file holds
-49 cases and names 43 checks, of which the 13 host-tier checks are implemented in
-`unit_checks.py` and the other 30 are not. Every expectation still carries `"status": "open"`,
-because the harness that stages a tree and judges it does not exist yet. This document and
-that file are the **acceptance criteria** for workflow-039; the defect classes in
+**Status: Gate A is met in the image, on all seven nodes.** The image builds, every node runs
+inside it through its own `run.sh` with `--network none`, and the most recent judged run is
+**16 cases, 78 pass, 0 FAIL, 0 gap, 30 of 30 passing checks falsified, 0 `VACUOUS`, 7 of 7
+declared nodes exercised**. `fixtures.json` beside this file holds 60 cases and names 67
+checks, of which 30 are implemented in the judge and 31 of 69 expectations are enforced; the
+rest still carry `"status": "open"` and report as gaps. Gate B — the controls that could
+falsify the triage rather than the plumbing — **has not been run at all**, so nothing here
+yet says node 03's numbers are TAP's. This document and `fixtures.json` are the
+**acceptance criteria** for workflow-039; the defect classes in
 [`antibody_triage_pipeline.md`](../antibody_triage_pipeline.md) are what they are derived
 from, and its *Verification plan* is where the Gate B controls are pre-registered.
 
@@ -118,15 +122,21 @@ only way to tell a changed expectation from a changed result.
 ### Tier 2 — the image, `--network none`. This is Gate A.
 
 All seven nodes staged and run over real panels and over synthetic models, judged from the
-tree they leave on disk. Nodes 06 and 07 are already covered this way on the host, as
-above; what Tier 2 adds is the five nodes that cannot run without the image, and node 03's
-geometry, which needs `make_models.py`.
+tree they leave on disk. **This now runs.** The image is built, and
+`the-bundled-panel-end-to-end-through-every-node` puts the bundled two-clone panel in at
+node 01 and lets every later node read whatever the node before it actually produced — real
+ImmuneBuilder models, real biotite SASA, real AbLang2 probabilities — in the image, through
+each node's own `run.sh`, with `--network none`. What Tier 2 still lacks is node 03's
+geometry over *constructed* models, which needs `make_models.py`; six image-tier cases are
+blocked on that file and are reported by name as `not run` on every invocation.
 
 The image is the gate rather than a convenience. Every metric in node 03 goes through
 biotite's SASA, and a different biotite is a different number. That argument does not
 stretch to nodes 06 and 07 — they import nothing, so what runs on the host is the code the
-image would run — but two of seven nodes passing is not a gate, and the judge says so in
-those words on every host run rather than leaving the reader to work it out.
+image would run — but a subset of nodes passing is not a gate however large the subset, and
+a host run says so in its own banner rather than leaving the reader to work it out. Gate A
+item 5 is the mechanical form of the same argument: it fails on any declared node no case
+ran, so the gate cannot be met by a slice of the workflow again.
 
 ### Tier 3 — the controls. This is Gate B.
 
@@ -153,13 +163,20 @@ measured into [`reference/gate-b-controls.md`](reference/gate-b-controls.md).
    two different things. This is not ceremony: 037 shipped four checks that passed for the
    wrong reason, and a check that passes vacuously is worse than no check because it is also
    evidence (§D4).
-4. **Docs updated in the same commit** as the behaviour they describe (§D9, `CLAUDE.md`).
+4. **Every declared node was actually exercised.** The judge reads the node list off the
+   directory tree, not off a list in its own source, and a declared node that no case ran is
+   a **fail**. Deliberately not downgradeable to a gap: the first time this suite reported a
+   met gate it had run two nodes of seven, and every other item was satisfied. "Zero FAIL"
+   over whichever part of a workflow happens to have coverage is the most comfortable false
+   negative available to a test suite, and this item is the only thing standing between this
+   gate and it.
+5. **Docs updated in the same commit** as the behaviour they describe (§D9, `CLAUDE.md`).
 
-Items 1–3 are enforced by the suite and printed at the end of every run. Items 1 and 3 also
+Items 1–4 are enforced by the suite and printed at the end of every run. Items 1, 3 and 4
 decide its exit code. A run that was not in the image prints `NOT THE GATE` and why.
 
-**28 corruptions are implemented** in `check_fixtures.py`'s `CORRUPTIONS` table, covering
-the nodes that run on the host, and the most recent run falsified **24 of 24 passing
+**35 corruptions are implemented** in `check_fixtures.py`'s `CORRUPTIONS` table, and the
+most recent run falsified **30 of 30 passing
 checks with nothing `VACUOUS`**. Their order is load-bearing: `falsify()` stops at the
 first corruption that flips a check, so the precise ones come before the blunt ones and
 the deletions come last — a check credited to `delete-ranked-panel` has been shown to read
@@ -240,11 +257,11 @@ Four files, and the split is the design:
 | `unit_checks.py` | the `unit` section: 112 checks in 12 units, reporting `{unit: {status, detail}}` so a failure lands in the same table as everything else. **Built** |
 | `probe_panel.py` | measures a panel CSV or FASTA with its own reader. **Built** |
 | `probe_model.py` | measures a PDB off the fixed columns, with its own distance arithmetic. **Built** |
-| `audit_ports.py` | every node's declared ports against the paths its code touches, plus 038's basename trap. Ported from 040. **Built, and clean** |
-| `audit_coverage.py` | every column of `developability.csv`, `flags.csv` and `ranked_panel.csv` that no check and no fixture names. Ported from 040. **Built; 42 columns still to justify** |
+| `audit_ports.py` | every node's declared ports against the paths its code touches, **and every declared port against the code**, plus 038's basename trap. Ported from 040. **Built, and clean** — the mirror direction found two declared inputs no node read, now removed |
+| `audit_coverage.py` | every column of `developability.csv`, `flags.csv` and `ranked_panel.csv` that no check and no fixture names. Ported from 040. **Built; 35 of 65 columns still to justify, and it exits non-zero on them** |
 | `make_metrics.py` | hand-built panels for nodes 06 and 07 whose correct answer is a literal column of a table, not the output of a sort. **Built; 5 cases** |
-| `run_fixtures.py` | does the work and decides nothing. Stages a tree per case, runs each node, and writes every exit code, log, staged port and produced artifact into `run.json`. **Built; 15 cases run on the host** |
-| `check_fixtures.py` | reads that tree and judges it. Re-runnable over a finished run without paying for the run again. **Built; 24 checks, 28 corruptions** |
+| `run_fixtures.py` | does the work and decides nothing. Stages a tree per case, runs each node, and writes every exit code, log, staged port and produced artifact into `run.json`. **Built; 16 cases run in the image, 6 blocked on `make_models.py`** |
+| `check_fixtures.py` | reads that tree and judges it. Re-runnable over a finished run without paying for the run again. **Built; 30 checks, 35 corruptions, `NOT_IN_THE_TREE` empty** |
 
 `run_fixtures.py` is Python and not the `run_fixtures.sh` the plan named, for one reason:
 it reads the ports out of each node's own `job.toml`, and that is the rule below.
@@ -327,10 +344,11 @@ exist yet, so an entry that cannot run says so rather than silently passing.
 | `unit` | 12 | host | 12 of 13 checks; `unit_judge_is_never_skipped` waits on the judge |
 | `fixtures` | 7 | image | none |
 | `rejections` | 11 | image | none |
-| `downstream` | 20 | 14 host, 6 image | **all 14 host cases run and pass** |
+| `downstream` | 21 | 14 host, 7 image | **16 cases run in the image and pass; 6 blocked on `make_models.py`** |
 | `controls` | 9 | control | none |
 
-59 cases naming 67 distinct checks, **37 implemented**. Read these off the file rather than
+60 cases naming 67 distinct checks, **30 implemented in the judge** and 31 of 69 expectations
+enforced. Read these off the file rather than
 trusting the table — 040's had drifted by three while the suite grew, which is the ordinary
 fate of a count kept by hand:
 
@@ -343,22 +361,38 @@ print({k: len(v) for k, v in d.items() if isinstance(v, list) and not k.startswi
 
 | | |
 |---|---|
-| cases | 59 named, **26 runnable** — the 12 `unit` cases and the 14 host `downstream` ones |
-| checks | 67 named, **37 implemented**, 36 passing and 1 a recorded gap |
-| expectations | 38 still `"status": "open"`, **25 enforced** |
+| cases | 60 named — 26 host, 25 image, 9 control. **16 run in the image**, 6 blocked on `make_models.py` |
+| checks | 67 named, **30 implemented in the judge**, all 30 passing |
+| expectations | 38 still `"status": "open"`, **31 enforced** |
 | `unit` section | **112 checks in 12 units, 112 pass, 1 unit a gap**, measured on the host |
-| `downstream`, host | **15 runs, 69 pass, 0 FAIL, 0 gap** across nodes 06 and 07 |
-| falsification | **24 of 24 passing checks falsified, 0 `VACUOUS`, `NOT_IN_THE_TREE` empty** |
-| Gate A on the host | **mechanically met for the host slice** — zero FAIL, every gap written down, every implemented check invoked, every passing check falsified |
-| Gate A in the image | **not met** — the image has never been built, and five of seven nodes have never run |
+| `downstream`, in the image | **16 runs, 78 pass, 0 FAIL, 0 gap**, all seven nodes |
+| falsification | **30 of 30 passing checks falsified, 0 `VACUOUS`, `NOT_IN_THE_TREE` empty** |
+| node coverage | **7 of 7 declared nodes exercised**, `ran in: ['image']`, `entrypoint: ['run.sh']` |
+| Gate A in the image | **met.** Zero FAIL, every gap written down, every passing check falsified, in the image, every node exercised |
 | Gate B | **not met** — no control has been run; 5 of 9 are blocked on reference data |
+| what Gate A still cannot see | node 03's geometry against a *constructed* answer, and every number's agreement with TAP. Both are Gate B's job |
 
 What has actually been measured:
 
-- `audit_ports.py` reported three port problems, which were one defect and are now fixed; it
-  reports clean. The finding in *Why this exists*.
-- `audit_coverage.py` reports **65 columns across the three output tables, 21 named by a check
-  or a fixture, 2 justified as indirect, and 42 that nothing mentions** — and it surfaced the
+- `audit_ports.py` reported three port problems, which were one defect and are now fixed. It
+  then grew the mirror question — every *declared* port against the code — and found two more:
+  node 02 declared `panel_manifest.json` and node 04 declared `clones.fasta`, and neither
+  node's code ever touched either path. Both declarations are removed; both nodes already
+  declared `annotations.json`, so the dependency edge on node 01 is unchanged. It reports
+  clean. The original finding is in *Why this exists*.
+- **The first in-image run found a defect that four commits of reading had not.** Node 05
+  raised `ValueError` on 100% of clones — it handed AbLang2 a joined `"VH|VL"` string where
+  the paired model takes a `[heavy, light]` pair — and still exited 0, still wrote every
+  declared output, and still recorded `n_proposals: 0` in a manifest nothing read. Fixing the
+  input shape then exposed a second defect underneath it: AbLang2 scores the string it formats
+  internally, `"<VH>|<VL>"`, which is four characters longer, so the node's hand-computed
+  offsets were wrong by one in VH and by three in VL. That one could not have failed loudly —
+  the rows exist and the probabilities are real — it would simply have proposed mutations at
+  the wrong residues, forever. Two checks now pin both, and the offsets are read off AbLang2's
+  own `add_extra_tokens` and verified against each chain's annotated sequence before anything
+  is scored.
+- `audit_coverage.py` reports **65 columns across the three output tables, 30 named by a check
+  or a fixture, 0 justified as indirect, and 35 that nothing mentions** — and it surfaced the
   §D10 flag-naming split on its own, as a separate section, without being told to look for it.
 - `unit_checks.py` reads its unit list out of `fixtures.json` rather than restating it, and
   the first run of that cross-check reported one unit running checks the fixtures did not
@@ -418,12 +452,16 @@ the image exists:
   paper's exact set is not recoverable then `D1` stays open and says so. `D4` needs published
   TAP web-server output, which is not scriptable from here and cannot be derived from the
   paper. Each carries a `blocked_on` field saying exactly this, the way 040 records `C5`.
-- **The image has never been built.** Design doc open item 1: whether bioconda's `anarci`
-  resolves alongside `openmm` and `pdbfixer` at python 3.11 is untested, and it is the first
-  thing that can stop Tier 2 existing at all.
+- **`make_models.py` does not exist**, and six image-tier cases are blocked on it by name:
+  `psh-is-the-constructed-answer`, `a-residue-exactly-at-the-exposure-threshold`,
+  `a-salt-bridge-changes-the-sum-it-is-in`, `sfvcsp-is-a-signed-product-of-two-chains`,
+  `a-nanobody-reports-sfvcsp-as-undefined-not-as-zero` and
+  `node-05-dry-run-resolves-every-setting-without-weights`. Until it exists, node 03's
+  geometry is exercised only against models ImmuneBuilder produced, so the suite can say the
+  numbers are computed and joined correctly but not that they are the *right* numbers. This
+  is the single largest hole in Gate A and it is not a Gate B problem.
 - **35 output columns are named by no check and no fixture**, down from 42. `audit_coverage.py`
-  lists them and exits non-zero. That is the honest reading of a suite whose five remaining
-  nodes have never run, and the count is recorded here so it has to shrink visibly rather
+  lists them and exits non-zero. The count is recorded here so it has to shrink visibly rather
   than quietly. Each one eventually gets a check or an entry in that file's `ASSERTED_INDIRECTLY`
   table saying what covers it; in 040 a column sat in this list unnoticed through a whole
   phase of work.
@@ -459,11 +497,25 @@ mistake available here.
 - **Passing Gate A says nothing about whether the metrics are TAP's.** Gate A compares node
   03 against a construction the suite built. Only `D1` and `D4` compare it against anything
   external, and both are blocked.
-- **The host slice covers two nodes of seven.** Nodes 06 and 07 are the ones a reader sees,
-  and they now run end to end over hand-built panels with every passing check falsified.
-  Nodes 01–05 — annotation, modelling, every developability metric, humanness and the
-  mutation scan — have never run anywhere. A green host run is a statement about a join and
-  a report, not about a measurement, and the judge prints that in those words.
+- **All seven nodes now run, and that is a statement about plumbing, not about numbers.**
+  Nodes 01–05 execute in the image over the bundled panel, so annotation, modelling, every
+  developability metric, humanness and the mutation scan are no longer untested code. What
+  that case checks is that the chain holds together: declared outputs appear, the clone set
+  survives every join, proposals name the residues the annotation carries, and no node
+  reaches the network. It compares **no number against anything external**. The panel is two
+  clones, so nothing it produces is a calibration claim.
+- **The one external number the run did produce is a warning, not a result.** Node 03 put the
+  panel's mean CDR-vicinity PSH at **67.4 against the published CST mean of 123.30 ± 16.60**,
+  i.e. −3.4 SD, and emitted its calibration warning. Both clones flagged **red on PSH**, and
+  both are ordinary human antibodies — ImmuneBuilder's and AbLang2's own example sequences —
+  which is the kind of molecule that ought to sit *inside* that distribution. That is
+  consistent with the exposure-reference deviation this suite was built to find (§D1: TAP
+  normalises side-chain relative ASA against Yang-Zhu-Blundell, node 03 uses whole-residue
+  Tien), and it is **not evidence of it**: n=2 cannot estimate a mean, and a panel of two can
+  be unusual for free. The honest verdict is the one `D1` was pre-registered with —
+  `NOT INTERPRETABLE — the control is too small` — and it now has a measured number attached
+  rather than a hypothesis. Nothing in this workflow's output should be read as a PSH
+  judgement until `D1` runs on a real clinical-stage set.
 - **No antigen is considered anywhere**, so nothing here speaks to potency, specificity or
   epitope coverage. A clone can pass everything and not bind.
 - **Humanness is not immunogenicity.** No T-cell epitope prediction is performed, by design

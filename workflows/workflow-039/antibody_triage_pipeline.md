@@ -284,6 +284,24 @@ because flags are what makes the output useful, but node 03 records a `calibrati
 compares the panel's PSH mean against the published CST mean of 123.30 ± 16.60 so a gross offset
 is visible rather than silent. Open item 2 tracks closing the gap properly.
 
+**First measured, 2026-11-25, and it is a warning rather than a result.** The first run of all
+seven nodes in the image put the bundled panel's mean CDR-vicinity PSH at **67.4 against the
+published CST mean of 123.30 ± 16.60** — **−3.4 SD** — and node 03 emitted its calibration
+warning as designed. Both clones flagged **red on PSH**, and both are ordinary human
+antibodies: ImmuneBuilder's and AbLang2's own example sequences, the kind of molecule that
+should sit *inside* that distribution rather than 3 SD below it. The direction is the one
+difference 1 predicts — including backbone area in both numerator and denominator changes
+which residues count as exposed, and PSH is a sum over that set — so this is consistent with
+the exposure-reference deviation being real and material.
+
+It is **not evidence of it.** n=2 cannot estimate a mean against a 137-model reference, and a
+panel of two can be unusual for free. The pre-registered verdict for `D1` stands:
+`NOT INTERPRETABLE — the control is too small`. What has changed is that it now has a measured
+number attached instead of a hypothesis, and the number points the way the argument said it
+would. Until `D1` runs on a real clinical-stage set, **no PSH flag this workflow emits should
+be read as a developability judgement** — which is what the node, the report and the summary
+all already say, and now they say it with a figure behind them.
+
 ## The MHC-II hole
 
 T-cell epitope prediction is the scientifically right way to assess immunogenicity risk, and
@@ -377,10 +395,26 @@ Taken from workflow-037 and -038, which are the current house style:
    `hmmer`, `openmm` and `pdbfixer` from conda-forge/bioconda at python=3.11. Untested. If
    bioconda's `anarci` lags 3.11, pin python=3.10 and check promb still installs, or install
    ANARCI from the GitHub tarball over a conda HMMER.
+
+   **Closed: it resolves, and it builds.** `antibody-triage:2026_11_11`, 4.59 GB, built
+   2026-11-24. No pin to 3.10 was needed and no tarball fallback was used. The resolved
+   versions are recorded in the README's *Resolved versions* table, measured out of the built
+   image rather than read off the Dockerfile. One finding came out of it that this item did
+   not anticipate: the `FROM continuumio/miniconda3` base is **unpinned and deprecated**
+   upstream, so the build is reproducible today and not reproducible indefinitely. That is
+   tracked separately and has not been fixed.
 2. **Close the calibration gap.** Either obtain a side-chain Ala-R-Ala exposure reference and
    switch the numerator to side-chain atoms, or re-derive thresholds from a CST set modelled
    with ABodyBuilder2. Until then the flags carry a documented offset of unknown size. See
    [the calibration problem](#the-calibration-problem).
+
+   **Still open, and no longer of unknown sign.** The first seven-node run measured the
+   bundled panel's PSH mean at **67.4 against the published 123.30 ± 16.60, −3.4 SD**, with
+   both clones — two ordinary human antibodies — flagging red on PSH. The offset is in the
+   direction difference 1 predicts. With n=2 that is not a measurement of the offset, so the
+   item stays open and `D1` stays pre-registered as `NOT INTERPRETABLE` until it runs on a
+   real clinical-stage set; but the gap is now the highest-value thing left in this workflow,
+   not a theoretical caveat.
 3. **MHC-II as an opt-in node.** Design a node 08 that activates only when the operator mounts
    their own licensed NetMHCIIpan. Needs a story for how Silva passes a licensed binary in.
 4. **ANARCII migration.** Revisit when ImmuneBuilder either migrates or gains a pluggable
@@ -561,20 +595,70 @@ and that pass found two defects in the judge (§D13).
 
 **Nothing in Gate B has been run.** That is unchanged and it is the honest headline.
 
-**Gate A now has a suite, and it runs — over two of the seven nodes.** An AST pass over all
-seven found that nodes 06 and 07 import nothing third-party, not at module level and not
-lazily, where the other five hide `anarci`, `ImmuneBuilder`, `Bio`, `biotite`, `promb` and
-`ablang2`. So the harness drives those two on the host, over hand-built panels, judged from
-the tree they leave on disk: **15 cases, 69 checks, zero failures, zero gaps, and 24 of 24
-passing checks broken on purpose by one of 28 corruptions with nothing `VACUOUS`.** 25 of
-the 63 expectations in `fixtures.json` are now enforced rather than open.
+**Gate A is now met, in the image, on all seven nodes.** The image builds, and the case
+`the-bundled-panel-end-to-end-through-every-node` puts the bundled two-clone panel in at node
+01 and lets every later node read whatever the node before it actually produced — real
+ImmuneBuilder models, real biotite SASA, real AbLang2 probabilities — each node entered
+through its own `run.sh` with `--network none`. The judged run is **16 cases, 78 checks, 0
+FAIL, 0 gap, 30 of 30 passing checks falsified by one of 35 corruptions, nothing `VACUOUS`,
+and 7 of 7 declared nodes exercised.** 31 of the 69 expectations in `fixtures.json` are now
+enforced rather than open.
 
-That is not Gate A and the judge says so on every run, in those words. Nodes 01-05 have
-never run anywhere, so a green run here is a statement about a join and a report, not about
-a measurement. What it does settle is the part of the workflow a reader actually sees.
+A fifth Gate A item was added to make that claim mean something. The first time this suite
+printed a met gate, it had run **two nodes of seven** and satisfied every other item —
+because "zero FAIL" is trivially true over whichever part of a workflow happens to have
+coverage. Item 5 reads the node list off the directory tree and **fails** on any declared
+node no case ran; it is deliberately not downgradeable to a gap.
 
-**Running it found four defects that reading had not**, which is the argument for the whole
-exercise:
+**What Gate A still does not establish** is that any number here is the number TAP defines.
+It compares node 03 against constructions the suite built and against the chain's own
+internal consistency, never against anything external. That is Gate B's job, and Gate B has
+not been started.
+
+The paragraphs below are the record of where Gate A stood **before** that run, kept in the
+past tense because the argument for the whole exercise is in them. Nothing in them is a
+current claim.
+
+**Gate A had a suite, and it ran — over two of the seven nodes.** An AST pass over all
+seven found that nodes 06 and 07 imported nothing third-party, not at module level and not
+lazily, where the other five hid `anarci`, `ImmuneBuilder`, `Bio`, `biotite`, `promb` and
+`ablang2`. So the harness drove those two on the host, over hand-built panels, judged from
+the tree they left on disk: **15 cases, 69 checks, zero failures, zero gaps, and 24 of 24
+passing checks broken on purpose by one of 28 corruptions with nothing `VACUOUS`** — 25 of
+the 63 expectations in `fixtures.json` enforced at that point rather than open.
+
+That was not Gate A and the judge said so on every run, in those words. Nodes 01-05 had
+never run anywhere, so a green run then was a statement about a join and a report, not
+about a measurement. What it settled was the part of the workflow a reader actually sees.
+
+**Running it found six defects that reading had not**, which is the argument for the whole
+exercise. The last two came only from putting all seven nodes in the image, and neither was
+reachable by reading:
+
+- **Node 05 failed on 100% of the clones it was ever given, and exited 0 doing it.** It
+  handed AbLang2 a joined `"VH|VL"` string, where the paired model takes a `[heavy, light]`
+  pair: AbLang2's `format_seq_input` wraps a bare string in a one-element list and
+  `add_extra_tokens` then unpacks that into two names, so every clone raised `ValueError`.
+  The node caught it per clone, recorded a reason, warned, wrote every declared output and
+  returned 0 — which is the designed behaviour for a per-clone failure and exactly why
+  nothing noticed. Output-existence checks could not see it; only asking whether the node
+  did the thing it exists for could. Gate A item 5 did not catch this either: the node *was*
+  exercised. The check that catches it now asserts the scan accounted for every clone **and**
+  that at least one was scanned.
+- **Fixing that exposed a second defect underneath it, of this repo's standing class.**
+  AbLang2 scores the string it formats internally, `"<VH>|<VL>"` — four characters longer
+  than `"VH|VL"` — so the node's hand-computed `{"VH": 0, "VL": len(VH) + 1}` offsets were
+  wrong by one in VH and by three in VL. The guard meant to catch exactly this compared
+  `len(probabilities) < len(query)`, and 234 rows against a 230-character query passes that.
+  This defect could not have failed loudly: the rows exist, the probabilities are real, and
+  it would have proposed mutations at the wrong residues indefinitely. §D3 again — a node
+  re-deriving a fact its upstream owns. The offsets are now read off AbLang2's own
+  `add_extra_tokens` and **verified** against each chain's annotated sequence before a single
+  position is scored, the guard compares exactly, and a clone whose mapping cannot be verified
+  is failed rather than guessed at. A check joins every proposal back to node 01's annotation
+  on the IMGT number, sharing no arithmetic with the node it judges.
+
+The first four, found by the host slice:
 
 - Nodes 03 and 07 declared `models/*.pdb` as an input. Silva matches an inputs entry by
   **basename**, so a subdirectory glob stages nothing at all, and both nodes would have
@@ -697,8 +781,11 @@ are prerequisites for the image.
 9. **Node 05 re-screening actually screens.** *(Gate A, `downstream` section)* Construct a case where the top proposal introduces
    an NG motif and confirm it is dropped with a recorded reason. (Unit-tested synthetically.)
 
-   **Half closed, from the other end.** Node 05 still needs the image, so its own screening
-   is unrun. But node 06's consumption of its output is now measured end to end: only
+   **Now closed, and it needed the defect fixed first.** Node 05 ran in the image and
+   screened for real: over the bundled panel it kept 5 proposals and **dropped 3 by the
+   re-screen**, so the screening path is exercised rather than inferred. Reaching that
+   required fixing the two defects that had made the node fail on every clone it was ever
+   given. Node 06's consumption of its output was already measured end to end: only
    `verdict=kept` rows count toward `n_proposals`, over clones carrying both kept and
    dropped proposals, and the corruption that inflates the count by one is caught
    (`proposals_counted_only_when_kept`). A node that counted every row would have inflated

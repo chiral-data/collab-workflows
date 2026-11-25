@@ -17,7 +17,14 @@ Gate A, which this prints at the end
      every passing check is re-run. A check no corruption breaks is VACUOUS and fails the
      gate. A claim that lives in no artifact is listed in NOT_IN_THE_TREE with what does
      falsify it instead.
-  4. The run was in the image. A host run is not Gate A whatever it reports, and says so.
+  4. The run was in the image, through each node's own run.sh, with --network none. A host
+     run is not Gate A whatever it reports, and says so.
+  5. Every node the workflow declares was actually exercised. This item exists because
+     without it items 1-4 can all be satisfied by a suite that runs two nodes of seven and
+     prints "Gate A: yes" -- which is the §D4 defect at the level of the gate rather than
+     of a check. An uncovered node FAILS the gate; it is not downgradeable to a gap,
+     because a gap is a defect someone chose to live with and an unrun node is a claim
+     nobody has tested.
 
 Item 3 is the one that matters most here, and it is done rather than asserted. 040's
 falsification pass found two defects in its own judge, which is the argument for it.
@@ -37,6 +44,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+WF = os.path.dirname(HERE)
 
 FAIL, GAP, PASS = "FAIL", "GAP", "pass"
 RANK = {FAIL: 0, GAP: 1, PASS: 2}
@@ -652,7 +660,221 @@ def report_states_which_model_state(view, spec):
     return PASS, f"{wanted!r} on the page and in the log: {said}"
 
 
+def every_node_produced_its_declared_outputs(view, spec):
+    """Each node wrote every output its own job.toml declares.
+
+    Read against the declaration the runner recorded, not a list kept here. A node that
+    writes six of seven declared outputs passes every check downstream of the six.
+    """
+    problems, totals = [], []
+    for entry in view.record.get("nodes", []):
+        declared = entry.get("declared_outputs") or []
+        # Globbed off disk, not taken from the record's `produced` list. The first version
+        # of this check read the record, which is why falsification called it VACUOUS: no
+        # corruption of the tree could reach it, so it asserted that the runner agreed
+        # with itself. A check that cannot see the artifact it is about is not about it.
+        outputs = os.path.join(entry["dir"], "outputs")
+        present = []
+        for port in declared:
+            hits = glob.glob(os.path.join(outputs, port))
+            if hits:
+                present.append(port)
+        missing = [port for port in declared if port not in present]
+        if missing:
+            problems.append(f"{entry['node']} declares {missing} and they are not on disk")
+        totals.append(f"{entry['node']}:{len(present)}/{len(declared)}")
+    if problems:
+        return FAIL, "; ".join(problems)
+    return PASS, f"every declared output written ({', '.join(totals)})"
+
+
+def annotation_covers_every_seeded_clone(view, spec):
+    """Every clone in the seeded panel comes out of node 01 with a row.
+
+    The panel is read here independently of node 01 -- its own parser, its own idea of
+    which column is which -- because asking node 01 whether it read the panel correctly
+    through node 01's reader answers nothing (D11).
+    """
+    entry = view.node("01-annotate")
+    if not entry:
+        return FAIL, "node 01 did not run in this case"
+    seeded = entry.get("seeded") or []
+    if not seeded:
+        return FAIL, "no panel was seeded, so there is nothing to cover"
+    panel = os.path.join(entry["dir"], "inputs", os.path.basename(seeded[0]))
+    if not os.path.exists(panel):
+        return FAIL, f"the seeded panel is not in the tree at {panel}"
+    with open(panel, newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    wanted = [row[next(k for k in row if k.strip().lower() == "clone_id")].strip()
+              for row in rows]
+    produced = view.rows("01-annotate", "annotations.csv")
+    if produced is None:
+        return _missing("annotations.csv")
+    got = [row["clone_id"] for row in produced]
+    if sorted(got) != sorted(wanted):
+        return FAIL, (f"panel holds {wanted} and annotations.csv holds {got}")
+    failed = [row["clone_id"] for row in produced if row.get("status") == "failed"]
+    if failed:
+        return FAIL, (f"clone(s) {failed} failed annotation: "
+                      + "; ".join(r.get("reason", "") for r in produced
+                                  if r["clone_id"] in failed)[:160])
+    return PASS, f"all {len(wanted)} seeded clone(s) annotated: {got}"
+
+
+def the_chain_is_joined_on_clone_id_end_to_end(view, spec):
+    """The same clone ids survive every node, and the report covers them.
+
+    Seven nodes join on clone_id. A node that silently renamed, dropped or re-cased one
+    would lose that clone from the only table a reader sees, and every per-node check
+    would still pass.
+    """
+    start = view.rows("01-annotate", "annotations.csv")
+    if start is None:
+        return _missing("annotations.csv")
+    expected = sorted(row["clone_id"] for row in start)
+    tables = [
+        ("02-model-fv", "model_summary.csv"),
+        ("03-developability", "developability.csv"),
+        ("04-humanness", "humanness.csv"),
+        ("06-rank", "ranked_panel.csv"),
+    ]
+    problems = []
+    for node, filename in tables:
+        rows = view.rows(node, filename)
+        if rows is None:
+            problems.append(f"{node}/{filename} is not in the tree")
+            continue
+        got = sorted(row["clone_id"] for row in rows if row.get("clone_id"))
+        if got != expected:
+            problems.append(f"{node}/{filename} has {got}, node 01 had {expected}")
+    report = view.text("07-report", "report.html")
+    if report is None:
+        problems.append("report.html is not in the tree")
+    else:
+        absent = [clone for clone in expected if clone not in report]
+        if absent:
+            problems.append(f"report.html never mentions {absent}")
+    if problems:
+        return FAIL, "; ".join(problems)
+    return PASS, (f"{len(expected)} clone(s) carried through all seven nodes and into the "
+                  f"report: {expected}")
+
+
+def no_node_reached_the_network(view, spec):
+    """Every node ran with --network none, and the runner recorded that per node.
+
+    Asserted from the record rather than from a claim in a document: three files in this
+    workflow described an offline boundary before anything enforced one.
+    """
+    nodes = view.record.get("nodes", [])
+    if not nodes:
+        return FAIL, "the case ran no node"
+    off_host = [e["node"] for e in nodes if e.get("ran_in") != "image"]
+    if off_host:
+        return FAIL, (f"node(s) {off_host} did not run in the image, so no network claim "
+                      f"can be made about them")
+    open_net = [f"{e['node']}={e.get('network')}" for e in nodes
+                if e.get("network") != "none"]
+    if open_net:
+        return FAIL, f"node(s) ran with network access: {open_net}"
+    entrypoints = {e.get("entrypoint") for e in nodes}
+    if entrypoints != {"run.sh"}:
+        return FAIL, (f"nodes entered through {sorted(entrypoints)} rather than their own "
+                      f"run.sh, which is what Silva invokes")
+    return PASS, (f"all {len(nodes)} node(s) in the image through run.sh with "
+                  f"--network none")
+
+def the_scan_proposed_for_every_clone_it_was_given(view, spec):
+    """Node 05 scanned the clones it was handed, rather than failing all of them quietly.
+
+    This check exists because node 05 raised ValueError on 100% of clones for its entire
+    history -- it passed AbLang2 a joined "VH|VL" string where the paired model takes a
+    [heavy, light] pair -- and still exited 0, still wrote every declared output, and still
+    recorded `n_proposals: 0` in a manifest nobody read. Gate A passed over it: the node was
+    "exercised", its outputs were present, and no check asked whether the one thing it exists
+    to do had happened. Accounting alone is not enough here, so this also requires that the
+    clones were actually scanned.
+    """
+    text = view.text("05-mutate-scan", "scan_manifest.json")
+    if text is None:
+        return FAIL, "node 05 wrote no scan_manifest.json"
+    manifest = json.loads(text)
+    if not manifest.get("enabled", False):
+        return PASS, "the scan was disabled for this case, and said so"
+    settings = manifest.get("settings") or {}
+    given = settings.get("n_clones")
+    scanned = manifest.get("n_clones_scanned")
+    failures = manifest.get("failures") or []
+    if given is None or scanned is None:
+        return FAIL, "the manifest does not say how many clones were given or scanned"
+    if scanned + len(failures) != given:
+        return FAIL, (f"{given} clone(s) given but {scanned} scanned and {len(failures)} "
+                      f"failed, so {given - scanned - len(failures)} went unaccounted for")
+    if failures:
+        named = ", ".join(f"{f.get('clone_id')}: {f.get('reason')}" for f in failures[:3])
+        return FAIL, f"{len(failures)} of {given} clone(s) could not be scanned -- {named}"
+    if scanned == 0:
+        return FAIL, (f"no clone was scanned and none was reported as a failure, so the "
+                      f"node reported success for doing nothing")
+    return PASS, (f"{scanned} of {given} clone(s) scanned, "
+                  f"{manifest.get('n_proposals')} proposal(s), 0 unexplained")
+
+
+def every_proposal_names_the_residue_the_annotation_carries(view, spec):
+    """Each proposal's wild_type is the residue node 01 annotated at that numbered position.
+
+    The row-to-residue map is the whole correctness of this node: AbLang2 scores the string it
+    formats internally ("<VH>|<VL>"), which is four characters longer than the "VH|VL" node 05
+    used to assume, so its offsets were wrong by one in VH and by three in VL. That defect
+    could not fail loudly -- the rows exist and the probabilities are real -- it would simply
+    have proposed mutations at the wrong residues. Joined here on the IMGT number rather than
+    on any index, so this check shares no arithmetic with the node it judges.
+    """
+    rows = view.rows("05-mutate-scan", "proposals.csv")
+    if rows is None:
+        return FAIL, "node 05 wrote no proposals.csv"
+    scan = view.text("05-mutate-scan", "scan_manifest.json")
+    if scan and not (json.loads(scan).get("enabled", False)):
+        return PASS, "the scan was disabled for this case, and said so"
+    if not rows:
+        return FAIL, ("proposals.csv is empty, so there is nothing to check the row-to-residue "
+                      "mapping against")
+    text = view.text("01-annotate", "annotations.json")
+    if text is None:
+        return FAIL, "node 01 wrote no annotations.json, so no residue is available to join to"
+    raw = (json.loads(text) or {}).get("clones")
+    clones = {c["clone_id"]: c for c in raw} if isinstance(raw, list) else dict(raw or {})
+    wrong, unjoined = [], []
+    for row in rows:
+        chain = ((clones.get(row["clone_id"]) or {}).get("chains") or {}).get(row["chain"])
+        residues = (chain or {}).get("residues") or []
+        hit = [r for r in residues
+               if f"{r.get('position', '')}{r.get('insertion', '') or ''}" == row["position"]]
+        if not hit:
+            unjoined.append(f"{row['clone_id']}/{row['chain']}/{row['position']}")
+        elif hit[0].get("aa") != row["wild_type"]:
+            wrong.append(f"{row['clone_id']}/{row['chain']}/{row['position']} proposal says "
+                         f"{row['wild_type']}, annotation says {hit[0].get('aa')}")
+    if unjoined:
+        return FAIL, (f"{len(unjoined)} proposal(s) name a position absent from the "
+                      f"annotation: {unjoined[:3]}")
+    if wrong:
+        return FAIL, (f"{len(wrong)} proposal(s) name the wrong residue, so the row-to-residue "
+                      f"mapping is off: {wrong[:3]}")
+    return PASS, (f"all {len(rows)} proposal(s) name the residue the annotation carries at "
+                  f"that IMGT number")
+
+
 CHECKS = {
+    "every_node_produced_its_declared_outputs": every_node_produced_its_declared_outputs,
+    "annotation_covers_every_seeded_clone": annotation_covers_every_seeded_clone,
+    "the_chain_is_joined_on_clone_id_end_to_end": the_chain_is_joined_on_clone_id_end_to_end,
+    "no_node_reached_the_network": no_node_reached_the_network,
+    "the_scan_proposed_for_every_clone_it_was_given":
+        the_scan_proposed_for_every_clone_it_was_given,
+    "every_proposal_names_the_residue_the_annotation_carries":
+        every_proposal_names_the_residue_the_annotation_carries,
     "node_exited_as_expected": node_exited_as_expected,
     "every_declared_input_was_staged": every_declared_input_was_staged,
     "no_undeclared_output": no_undeclared_output,
@@ -978,6 +1200,122 @@ def x_blank_structures_note(copy, shadow):
     return "the note explaining the model state blanked"
 
 
+def x_drop_a_clone_from_annotations(copy, shadow):
+    """Node 01 losing a clone the panel contained -- silently, as a row that is not there."""
+    path = _out(shadow, "01-annotate", "annotations.csv")
+    if not path:
+        return None
+    dropped = [None]
+
+    def mutate(header, rows):
+        if len(rows) < 2:
+            return header, rows
+        dropped[0] = rows[-1].get("clone_id")
+        return header, rows[:-1]
+    _edit_csv(path, mutate)
+    return f"{dropped[0]} dropped from annotations.csv" if dropped[0] else None
+
+
+def x_fail_a_clone_in_annotations(copy, shadow):
+    """A clone the panel contained, annotated and marked failed."""
+    path = _out(shadow, "01-annotate", "annotations.csv")
+    if not path:
+        return None
+    hit = [None]
+
+    def mutate(header, rows):
+        if not rows:
+            return header, rows
+        rows[0]["status"] = "failed"
+        rows[0]["reason"] = "synthetic corruption"
+        hit[0] = rows[0].get("clone_id")
+        return header, rows
+    _edit_csv(path, mutate)
+    return f"{hit[0]} marked failed in annotations.csv" if hit[0] else None
+
+
+def x_claim_a_host_run(copy, shadow):
+    """The run reporting that a node ran on the host after all."""
+    changed = [e["node"] for e in shadow["nodes"] if e.get("ran_in") == "image"]
+    for entry in shadow["nodes"]:
+        entry["ran_in"] = "host"
+    return f"ran_in forced to host on {changed}" if changed else None
+
+
+def x_open_the_network(copy, shadow):
+    """A node given network access, which the offline claim must not survive."""
+    changed = [e["node"] for e in shadow["nodes"] if e.get("network") == "none"]
+    for entry in shadow["nodes"]:
+        entry["network"] = "bridge"
+    return f"network opened on {changed}" if changed else None
+
+
+def x_bypass_run_sh(copy, shadow):
+    """Entering the node by script.py, which is not what Silva invokes."""
+    changed = [e["node"] for e in shadow["nodes"] if e.get("entrypoint") == "run.sh"]
+    for entry in shadow["nodes"]:
+        entry["entrypoint"] = "script.py"
+    return f"entrypoint forced to script.py on {changed}" if changed else None
+
+
+def x_delete_a_declared_output(copy, shadow):
+    """One declared artifact missing from disk, with the record still claiming it."""
+    for entry in shadow["nodes"]:
+        for port in entry.get("declared_outputs") or []:
+            for hit in sorted(glob.glob(os.path.join(entry["dir"], "outputs", port))):
+                if os.path.isfile(hit):
+                    os.remove(hit)
+                    return (f"{entry['node']} declared output "
+                            f"{os.path.basename(hit)} deleted from disk")
+    return None
+
+
+def x_fail_every_clone_in_the_scan(copy, shadow):
+    """The scan reports that nothing was scanned -- node 05's actual behaviour until now."""
+    for entry in shadow["nodes"]:
+        if not entry["node"].startswith("05"):
+            continue
+        path = os.path.join(entry["dir"], "outputs", "scan_manifest.json")
+        if not os.path.exists(path):
+            return None
+        with open(path) as handle:
+            manifest = json.load(handle)
+        given = (manifest.get("settings") or {}).get("n_clones") or 0
+        manifest["n_clones_scanned"] = 0
+        manifest["n_proposals"] = 0
+        manifest["failures"] = [
+            {"clone_id": f"clone_{i}", "reason": "ValueError: not enough values to unpack"}
+            for i in range(given)
+        ]
+        with open(path, "w") as handle:
+            json.dump(manifest, handle)
+        return "scan_manifest.json reports 0 clones scanned and every clone failed"
+    return None
+
+
+def x_rewrite_a_proposal_wild_type(copy, shadow):
+    """One proposal names a residue the annotation does not carry -- a shifted row offset."""
+    for entry in shadow["nodes"]:
+        if not entry["node"].startswith("05"):
+            continue
+        path = os.path.join(entry["dir"], "outputs", "proposals.csv")
+        if not os.path.exists(path):
+            return None
+        with open(path) as handle:
+            rows = list(csv.DictReader(handle))
+        if not rows:
+            return None
+        was = rows[0]["wild_type"]
+        rows[0]["wild_type"] = "W" if was != "W" else "G"
+        with open(path, "w", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
+            writer.writeheader()
+            writer.writerows(rows)
+        return (f"proposals.csv row 1 wild_type changed from {was} to "
+                f"{rows[0]['wild_type']}")
+    return None
+
+
 def x_blank_the_node_logs(copy, shadow):
     """A node that did its work and said nothing about it."""
     for entry in shadow["nodes"]:
@@ -1070,12 +1408,20 @@ CORRUPTIONS = [
     # the record, which is where the claims that live in no file are kept. These come
     # before blank-the-node-logs, which breaks several checks at once by destroying the
     # whole log rather than any particular statement in it.
+    ("drop-a-clone-from-annotations", x_drop_a_clone_from_annotations),
+    ("fail-a-clone-in-annotations", x_fail_a_clone_in_annotations),
+    ("delete-a-declared-output", x_delete_a_declared_output),
+    ("claim-a-host-run", x_claim_a_host_run),
+    ("open-the-network", x_open_the_network),
+    ("bypass-run-sh", x_bypass_run_sh),
     ("claim-everything-staged", x_claim_everything_staged),
     ("claim-nothing-staged", x_claim_nothing_staged),
     ("claim-an-undeclared-write", x_claim_an_undeclared_write),
     ("claim-exit-zero", x_claim_exit_zero),
     ("claim-exit-one", x_claim_exit_one),
     ("blank-the-node-logs", x_blank_the_node_logs),
+    ("fail-every-clone-in-the-scan", x_fail_every_clone_in_the_scan),
+    ("rewrite-a-proposal-wild-type", x_rewrite_a_proposal_wild_type),
     # and only then, the artifact missing entirely
     ("delete-ranked-panel", x_delete_ranked_panel),
     ("delete-panel-summary", x_delete_panel_summary),
@@ -1173,6 +1519,15 @@ def known_gaps():
         return set()
     end = text.find("\n## ", at + 1)
     return set(re.findall(r"`([a-z0-9_]+)`", text[at:end if end != -1 else len(text)]))
+
+
+def workflow_nodes():
+    """Every node this workflow declares, read off the tree rather than listed here."""
+    found = []
+    for name in sorted(os.listdir(WF)):
+        if os.path.exists(os.path.join(WF, name, ".chiral", "job.toml")):
+            found.append(name)
+    return found
 
 
 def build_plan(fixtures, run):
@@ -1311,10 +1666,32 @@ def main(argv):
     if orphans:
         print(f"  {len(orphans)} implemented check(s) that no fixture invokes: {orphans}")
 
-    met = not failures and not unlisted and not vacuous and not orphans
+    # Gate A item 5: coverage. Named before the verdict, because a gate that passes on a
+    # fraction of the workflow is worse than no gate -- it is also evidence.
+    declared_nodes = workflow_nodes()
+    exercised = {entry["node"] for record in run["cases"]
+                 for entry in record.get("nodes", [])}
+    uncovered = [node for node in declared_nodes if node not in exercised]
+    print()
+    print(f"coverage: {len(exercised)} of {len(declared_nodes)} declared node(s) exercised "
+          f"by this run")
+    if uncovered:
+        print(f"  NEVER RUN: {uncovered}")
+        for line in wrap("Items 1-4 above describe only the nodes that did run. No claim "
+                         "whatsoever is made about these, and Gate A cannot be met while "
+                         "any of them has never executed.", width - 4):
+            print("    " + line)
+    in_image = sorted({entry.get("ran_in", "host") for record in run["cases"]
+                       for entry in record.get("nodes", [])})
+    entrypoints = sorted({entry.get("entrypoint", "script.py") for record in run["cases"]
+                          for entry in record.get("nodes", [])})
+    print(f"  ran in: {in_image}   entrypoint: {entrypoints}")
+
+    met = (not failures and not unlisted and not vacuous and not orphans
+           and not uncovered and bool(run.get("is_gate")))
     print("=" * width)
     print(f"Gate A: zero FAIL, every gap written down, every check invoked and "
-          f"falsifiable: {'yes' if met else 'NO'}")
+          f"falsifiable, in the image, every node exercised: {'yes' if met else 'NO'}")
     if not run.get("is_gate"):
         print("Gate A NOT satisfied regardless: this run was not in the image.")
         for line in wrap("Nodes 06 and 07 import nothing third-party, so what runs here "

@@ -9,18 +9,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- workflow-039: Antibody Developability Triage — **the image builds; two of seven nodes run
-  and pass** (7 nodes: 01-annotate, 02-model-fv, 03-developability, 04-humanness,
-  05-mutate-scan, 06-rank, 07-report). Every node is written and compiles. Nodes 06 and 07
-  import nothing third-party, so they run end to end on the host over hand-built panels and
-  are judged from the tree they leave on disk. The image was built on 2026-11-24 --
+- workflow-039: Antibody Developability Triage — **Gate A is met in the image, on all seven
+  nodes; Gate B has not been started** (7 nodes: 01-annotate, 02-model-fv, 03-developability,
+  04-humanness, 05-mutate-scan, 06-rank, 07-report). Every node runs inside
+  `antibody-triage:2026_11_11` through its own `run.sh` with `--network none`, judged from the
+  tree it leaves on disk: 16 cases, 78 checks, 0 FAIL, 0 gap, 30 of 30 passing checks
+  falsified by one of 35 corruptions with nothing VACUOUS, and 7 of 7 declared nodes
+  exercised. A fifth Gate A item was added to make that claim mean something -- it reads the
+  node list off the directory tree and fails on any declared node no case ran, because the
+  first time this suite printed a met gate it had run two nodes of seven and satisfied every
+  other item. What Gate A does not establish is that any number here is the number TAP
+  defines; that is Gate B's job and no control has been run.
+  - **Two defects came out of the first seven-node run, neither reachable by reading.** Node
+    05 handed AbLang2 a joined `"VH|VL"` string where its paired model takes a
+    `[heavy, light]` pair, so it raised ValueError on 100% of the clones it was ever given --
+    while exiting 0, writing every declared output and recording `n_proposals: 0` in a
+    manifest nothing read. Fixing the input shape exposed a second defect underneath it:
+    AbLang2 scores the string it formats internally, `"<VH>|<VL>"`, four characters longer
+    than `"VH|VL"`, so the node's hand-computed row offsets were wrong by one in VH and by
+    three in VL -- a defect that could only ever have produced plausible proposals for the
+    wrong residues, since the rows exist and the probabilities are real. The guard meant to
+    catch exactly that compared `len(probabilities) < len(query)`, which 234 rows against a
+    230-character query passes. Offsets are now read off AbLang2's own `add_extra_tokens` and
+    verified against each chain's annotated sequence before scoring, the guard compares
+    exactly, and two checks pin both -- one requiring the scan to account for every clone and
+    actually scan one, one joining every proposal back to node 01's annotation on the IMGT
+    number.
+  - **The first external number the workflow has produced is a warning.** Node 03 put the
+    bundled panel's mean CDR-vicinity PSH at 67.4 against the published CST mean of
+    123.30 +/- 16.60 -- -3.4 SD -- and emitted its calibration warning. Both clones flagged
+    red on PSH, and both are ordinary human antibodies. The direction matches the documented
+    exposure-reference deviation, but n=2 cannot estimate a mean, so control D1 keeps its
+    pre-registered verdict of NOT INTERPRETABLE. No PSH flag this workflow emits should be
+    read as a developability judgement until D1 runs on a real clinical-stage set.
+  - `tests/audit_ports.py` grew the mirror question -- every declared port against the code --
+    and found node 02 declaring `panel_manifest.json` and node 04 declaring `clones.fasta`
+    with neither node's code touching either path. Both declarations removed; both nodes
+    already declare `annotations.json`, so the dependency edge on node 01 is unchanged.
+  - The image was built on 2026-11-24 --
   `antibody-triage:2026_11_11`, 4.59 GB -- which settles the open question of whether
   bioconda's anarci co-solves with openmm and pdbfixer at python 3.11: it does, with no
   conflicts. Every weight bake printed its ready message and ANARCI numbered a known VH at
   build time. Resolved versions are recorded in the workflow README; the three pins held and
   the solver chose python 3.11.18, anarci 2024.05.21, hmmer 3.4, openmm 8.6.1, pdbfixer 1.12,
-  torch 2.15.0+cpu, biotite 1.6.0, biopython 1.88. Nodes 01-05 have still never been run, so
-  no developability number in the workflow has been produced by running it.
+    torch 2.15.0+cpu, biotite 1.6.0, biopython 1.88.
   - Two findings from the build itself, both recorded rather than fixed: the
     `continuumio/miniconda3` base is deprecated upstream and prints a deprecation warning on
     every container start, so it will appear in all seven nodes' logs on Silva; and `FROM` is
@@ -75,13 +107,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Writing them found a real bug: the cysteine rule rejected any parity change, which would
     have blocked repairing an already-unpaired cysteine; it now rejects only newly odd counts.
   - A fixture suite with a written merge gate, following the 037 -> 038 -> 040 lineage:
-    `tests/README.md` holds Gate A and Gate B, `tests/fixtures.json` holds 59 cases naming 67
-    checks, and an expectation keeps `"status": "open"` only until a fix closes it (25 of 63
+    `tests/README.md` holds Gate A and Gate B, `tests/fixtures.json` holds 60 cases naming 67
+    checks, and an expectation keeps `"status": "open"` only until a fix closes it (31 of 69
     are now enforced). `run_fixtures.py` stages and runs and judges nothing;
     `check_fixtures.py` judges a tree on disk and runs nothing, so the same tree can be
-    re-judged after an expectation changes. 15 cases run on the host over nodes 06 and 07:
-    69 checks, zero failures, and every passing check broken on purpose by one of 28
-    corruptions (24 of 24 falsified, nothing vacuous). Staging emulates Silva by resolving
+    re-judged after an expectation changes. 16 cases run in the image over all seven nodes:
+    78 checks, zero failures, zero gaps, and every passing check broken on purpose by one of
+    35 corruptions (30 of 30 falsified, nothing vacuous). Staging emulates Silva by resolving
     each DECLARED input by basename, so a declaration that matches nothing is reported rather
     than becoming an empty directory and a green run.
   - Running it found four defects that reading had not. Nodes 03 and 07 declared

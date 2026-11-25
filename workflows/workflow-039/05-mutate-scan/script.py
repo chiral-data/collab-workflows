@@ -5,11 +5,22 @@ Propose point mutants with AbLang2, then re-screen every proposal so none trades
 another.
 
 How the model is used: `ablang2.pretrained(model_to_use='ablang2-paired')` called with
-`mode='probability'` returns, per clone, an array of shape [len(sequence), vocab] of softmax
-probabilities over the amino acid at each position. The input string is `"VH|VL"` with the
-heavy chain first, and `res_to_list` trims the output to the input length, so **row i is
-character i of that string** and the separator occupies row len(VH). Vocabulary indices come
-from `ablang.tokenizer.aa_to_token`, not from a hardcoded order.
+`mode='probability'` returns, per clone, an array of shape [len(formatted), vocab] of softmax
+probabilities over the amino acid at each position. Vocabulary indices come from
+`ablang.tokenizer.aa_to_token`, not from a hardcoded order.
+
+The input is a **`[heavy, light]` pair**, not a joined string, and the rows are indexed against
+the string AbLang2 builds from that pair internally -- `"<VH>|<VL>"`, or `"<VH>|"` for a
+nanobody -- which is four characters longer than `"VH|VL"`. Both of those were documented the
+other way round here for this node's whole history, and the code implemented what this
+paragraph said: it passed `["VH|VL"]`, which AbLang2 wraps in a one-element list and then
+unpacks into two names, so the node raised on every clone it was ever given. The offsets it
+carried for the row-to-residue map (`{"VH": 0, "VL": len(VH) + 1}`) were wrong by one in VH and
+by three in VL, and that second defect would have survived fixing the first one in silence --
+the rows exist, the probabilities are real, and every proposal would simply have named the
+wrong residue. So the offsets are now read off AbLang2's own `add_extra_tokens` and then
+**verified** against each chain's annotated sequence before a single position is scored; a
+clone whose mapping cannot be verified is failed, never guessed at.
 
 With `scan_stepwise_masking=true` each scanned position is masked before scoring, which is the
 more standard way to ask a masked language model what belongs at a position, at the cost of one
@@ -168,7 +179,15 @@ def developability_direction(wild_type, mutant, flags, hydrophobicity):
 
 
 def scannable_positions(chain_label, residues, scan_region):
-    """Indices into the chain's domain sequence that the scan may vary."""
+    """Indices into the chain's domain sequence that the scan may vary.
+
+    These are positions in the residues list, and that is deliberately the right coordinate:
+    node 01 builds `domain_sequence` as "".join(row["aa"] for row in rows), so
+    domain_sequence[i] is rows[i] by construction. The neighbouring `seq_index` field is a
+    different coordinate -- an offset into the clone's original input sequence, which starts
+    wherever ANARCI found the domain -- so indexing domain_sequence with it would be wrong for
+    any clone carrying a leader or constant region. Do not "fix" this to use seq_index.
+    """
     selected = []
     for index, row in enumerate(residues):
         region = row.get("region", "")
@@ -239,6 +258,19 @@ def main():
 
     import ablang2
 
+    # The row-to-residue layout belongs to AbLang2, so this node reads it from AbLang2
+    # instead of restating it. If that helper ever moves, no mapping can be trusted and
+    # the honest outcome is to stop, not to fall back on an assumed offset.
+    try:
+        from ablang2.pretrained import add_extra_tokens
+    except ImportError as exc:
+        fail(
+            f"Could not import ablang2.pretrained.add_extra_tokens ({exc}). That function "
+            "defines how the heavy and light chains are laid out in the scored rows, and "
+            "without it the row-to-residue mapping would have to be assumed. Refusing to "
+            "scan rather than propose mutations at positions this node cannot verify."
+        )
+
     try:
         model = ablang2.pretrained(
             model_to_use="ablang2-paired", random_init=False, ncpu=1, device="cpu"
@@ -263,9 +295,43 @@ def main():
             failures.append({"clone_id": clone_id, "reason": "no heavy chain"})
             continue
 
-        # AbLang2's paired model always takes "VH|VL"; a nanobody has an empty light chain.
-        query = f"{heavy}|{light}"
-        offsets = {"VH": 0, "VL": len(heavy) + 1}
+        # A pair, not a joined string: AbLang2's format_seq_input() wraps a bare string in a
+        # one-element list and add_extra_tokens() then unpacks it into two names, which is how
+        # this node raised ValueError on 100% of clones while still exiting 0.
+        pair = [heavy, light]
+
+        # Ask AbLang2 where the chains land rather than recomputing it. add_extra_tokens builds
+        # "<VH>|<VL>", so VH starts at 1 and VL at len(VH) + 4 -- not at 0 and len(VH) + 1.
+        formatted = add_extra_tokens(pair)
+        offsets = {}
+        vh_at = formatted.find(heavy) if heavy else -1
+        if vh_at >= 0:
+            offsets["VH"] = vh_at
+        if light:
+            # Searched past the heavy chain, so an antibody whose two chains are identical
+            # does not map both of them onto the same rows.
+            vl_at = formatted.find(light, vh_at + len(heavy) if vh_at >= 0 else 0)
+            if vl_at >= 0:
+                offsets["VL"] = vl_at
+
+        # Verified, not assumed. Each chain must actually sit at the offset just computed,
+        # measured against the sequence node 01 annotated -- the fact this node is given,
+        # rather than one it re-derives.
+        misplaced = sorted(
+            label
+            for label, off in offsets.items()
+            for want in [((chains.get(label) or {}).get("domain_sequence") or "")]
+            if formatted[off : off + len(want)] != want
+        )
+        if misplaced or not offsets:
+            reason = (
+                "could not verify where %s sits in the string AbLang2 scores internally; "
+                "the row-to-residue mapping cannot be trusted"
+                % (", ".join(misplaced) if misplaced else "either chain")
+            )
+            failures.append({"clone_id": clone_id, "reason": reason})
+            print(f"  {clone_id}: FAILED — {reason}", flush=True)
+            continue
 
         positions = []
         for chain_label in ("VH", "VL"):
@@ -288,22 +354,26 @@ def main():
         try:
             if stepwise:
                 probabilities = model(
-                    [query], mode="probability", stepwise_masking=True
+                    [pair], mode="probability", stepwise_masking=True
                 )[0]
             else:
-                probabilities = model([query], mode="probability")[0]
+                probabilities = model([pair], mode="probability")[0]
         except Exception as exc:
             failures.append({"clone_id": clone_id, "reason": f"{type(exc).__name__}: {exc}"})
             print(f"  {clone_id}: FAILED — {exc}", flush=True)
             continue
 
-        if len(probabilities) < len(query):
+        # Exactly, not "at least". The old `<` comparison was against the joined "VH|VL"
+        # string, so the 234 rows AbLang2 actually returns for a 230-character query passed
+        # the guard that existed to catch precisely this.
+        if len(probabilities) != len(formatted):
             failures.append(
                 {
                     "clone_id": clone_id,
                     "reason": (
-                        f"AbLang2 returned {len(probabilities)} rows for a {len(query)}-"
-                        "character query; the row-to-residue mapping cannot be trusted"
+                        f"AbLang2 returned {len(probabilities)} rows for the "
+                        f"{len(formatted)}-character string it formats internally; the "
+                        "row-to-residue mapping cannot be trusted"
                     ),
                 }
             )
@@ -316,7 +386,10 @@ def main():
             chain = chains[chain_label]
             residues = chain.get("residues") or []
             sequence = chain.get("domain_sequence") or ""
-            row_index = offsets[chain_label] + index
+            offset = offsets.get(chain_label)
+            if offset is None:
+                continue
+            row_index = offset + index
             if row_index >= len(probabilities) or index >= len(sequence):
                 continue
 
@@ -423,6 +496,10 @@ def main():
         "n_clones_scanned": len(clones) - len(failures),
         "failures": failures,
         "elapsed_seconds": round(time.time() - started, 1),
+        "row_mapping": (
+            "offsets read from ablang2.pretrained.add_extra_tokens and verified against each "
+            "chain's annotated domain_sequence before scoring"
+        ),
         "screen_rules": [
             "mutant probability must exceed the wild-type probability at that position",
             "no new liability motif may be introduced (motif set from node 01)",
