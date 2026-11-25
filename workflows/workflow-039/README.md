@@ -15,13 +15,14 @@ tags: [antibody-engineering, developability, antibody-numbering, structure-predi
 
 # Workflow 039: Antibody Developability Triage
 
-> **Status: two of seven nodes run and pass; the image has never been built. Does not meet
-> its own merge gate.** All seven nodes are written and their dependency-free logic is
+> **Status: the image builds; two of seven nodes run and pass. Does not meet its own merge
+> gate.** All seven nodes are written and their dependency-free logic is
 > unit-tested (`python3 -I tests/unit_checks.py`, 112 checks in 12 units). **Nodes 06 and 07
 > now also run end to end** on the host over hand-built panels — 15 runs, 69 checks, zero
 > failures, every passing check falsified — because those two import nothing third-party at
-> all. Nodes 01–05 need the image, the image has not been built, and no developability
-> number in this workflow has been produced by running it.
+> all. **The image now exists**: `antibody-triage:2026_11_11`, 4.59 GB, with every weight
+> baked and ANARCI numbering a known VH at build time. Nodes 01–05 have still never been
+> run, so no developability number in this workflow has been produced by running it.
 >
 > The acceptance criteria are in writing and partly enforced:
 > [tests/README.md](tests/README.md) holds the merge gate and
@@ -522,7 +523,35 @@ two of seven nodes passing is a statement about a join and a report, not about a
   22 GB database download — see the pipeline doc on
   [the MHC-II hole](antibody_triage_pipeline.md#the-mhc-ii-hole) and on BioPhi's OASis.
 - **Image:** conda base (OpenMM, pdbfixer and ANARCI are conda-first upstream), Python 3.11,
-  Torch CPU wheels.
+  Torch CPU wheels. **Built, 2026-11-24: `antibody-triage:2026_11_11`, 4.59 GB.**
+
+### Resolved versions
+
+Measured out of the built image, not read off the Dockerfile — the three pinned packages held,
+and everything else is what the solver chose on this date:
+
+| | | | |
+|---|---|---|---|
+| python | 3.11.18 | ImmuneBuilder | 1.2 *(pinned)* |
+| anarci | 2024.05.21 (conda) / 1.3 (dist) | ablang2 | 0.2.1 *(pinned)* |
+| hmmer | 3.4 | promb | 1.0.2 *(pinned)* |
+| openmm | 8.6.1 | biotite | 1.6.0 |
+| pdbfixer | 1.12 | biopython | 1.88 |
+| torch | 2.15.0+cpu | numpy / scipy / pandas | 2.4.6 / 1.17.1 / 3.1.1 |
+
+Two things about this table are load-bearing. **`anarci` reports two different versions** —
+conda calls it `2024.05.21` and the Python distribution metadata calls it `1.3` — so a
+provenance field recording "anarci 1.3" and one recording "anarci 2024.05.21" are the same
+package, and neither is wrong. And **every unpinned row is a number this build chose**, not a
+number the workflow requires: `biotite` supplies the Shrake-Rupley SASA behind every
+developability metric, so a different `biotite` is a different PSH. Node 03's `implementation`
+block should carry the resolved version, and does not yet.
+
+The base image is **`continuumio/miniconda3`, unpinned and deprecated.** It prints
+`::warning::This image is deprecated. Updates ... will be discontinued after Miniconda version
+26.7.x` on **every container start**, so that line will appear in all seven nodes' logs on
+Silva. Upstream points at `anaconda/miniconda`. Neither the deprecation nor the missing digest
+pin has been acted on — see the pipeline doc's open items.
 
 ## Troubleshooting
 

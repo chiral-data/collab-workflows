@@ -9,12 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- workflow-039: Antibody Developability Triage — **two of seven nodes run and pass; the image
-  has never been built** (7 nodes: 01-annotate, 02-model-fv, 03-developability, 04-humanness,
+- workflow-039: Antibody Developability Triage — **the image builds; two of seven nodes run
+  and pass** (7 nodes: 01-annotate, 02-model-fv, 03-developability, 04-humanness,
   05-mutate-scan, 06-rank, 07-report). Every node is written and compiles. Nodes 06 and 07
   import nothing third-party, so they run end to end on the host over hand-built panels and
-  are judged from the tree they leave on disk. Nodes 01-05 need the image, the image has not
-  been built, and no developability number in the workflow has been produced by running it.
+  are judged from the tree they leave on disk. The image was built on 2026-11-24 --
+  `antibody-triage:2026_11_11`, 4.59 GB -- which settles the open question of whether
+  bioconda's anarci co-solves with openmm and pdbfixer at python 3.11: it does, with no
+  conflicts. Every weight bake printed its ready message and ANARCI numbered a known VH at
+  build time. Resolved versions are recorded in the workflow README; the three pins held and
+  the solver chose python 3.11.18, anarci 2024.05.21, hmmer 3.4, openmm 8.6.1, pdbfixer 1.12,
+  torch 2.15.0+cpu, biotite 1.6.0, biopython 1.88. Nodes 01-05 have still never been run, so
+  no developability number in the workflow has been produced by running it.
+  - Two findings from the build itself, both recorded rather than fixed: the
+    `continuumio/miniconda3` base is deprecated upstream and prints a deprecation warning on
+    every container start, so it will appear in all seven nodes' logs on Silva; and `FROM` is
+    unpinned, so the next build is not the image that was measured. biotite supplies the SASA
+    behind every developability metric, so a different biotite is a different PSH, and node
+    03's `implementation` block does not record which one it ran.
   - First workflow on `main` that treats antibodies *as antibodies*: the existing docking
     (-016, -017), structure (-012, -018, -026) and design (-013, -033, -037) workflows have no
     concept of a CDR. Answers "which of these clones do we express?" for a panel. The unmerged

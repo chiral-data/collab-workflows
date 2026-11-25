@@ -625,18 +625,59 @@ are prerequisites for the image.
 
 1. **Image builds.** *(prerequisite)* `docker build` completes; the four bake steps print their ready messages,
    including the ANARCI numbering smoke test.
+
+   **Closed, and it builds.** `antibody-triage:2026_11_11`, 4.59 GB, on 2026-11-24. The
+   question this item existed to answer — whether bioconda's `anarci` co-solves with
+   `openmm` and `pdbfixer` at python 3.11 — is answered **yes, with no conflicts**:
+   `Solving environment: ...working... done` in 47.8 s. Every bake printed its message
+   (`ImmuneBuilder weights ready`, `AbLang2 weights ready`, `promb human-oas database
+   ready`) and the smoke test numbered a known VH under IMGT (`ANARCI ok`, 0.225 s).
+
+   The ImmuneBuilder weight bake dominates at **2439 s of the build**, against 157 s for
+   AbLang2 and 2.8 s for promb. Worth knowing before anyone treats a rebuild as cheap.
+
+   Two findings came out of the build that this item was not looking for:
+
+   - **The base image is deprecated.** `continuumio/miniconda3` prints `::warning::This
+     image is deprecated. Updates ... will be discontinued after Miniconda version 26.7.x`
+     and points at `anaconda/miniconda`. It prints this on **every container start**, not
+     only at build, so the line will appear in all seven nodes' logs on Silva — which is
+     how a real warning gets trained out of a reader.
+   - **`FROM continuumio/miniconda3` is unpinned**, so the next build of this Dockerfile is
+     not the image measured above. Every unpinned version in the README's table was chosen
+     by the solver on one date. `biotite` matters most: it supplies the Shrake-Rupley SASA
+     behind every developability metric, so a different `biotite` is a different PSH, and
+     node 03's `implementation` block does not record which one it ran.
 2. **Versions pinned.** *(prerequisite)* `pip list` shows ImmuneBuilder 1.2, ablang2 0.2.1, promb 1.0.2;
    `conda list` shows anarci, openmm, pdbfixer. Record resolved versions in the README.
 
-   **Not reached, and the reason is recorded rather than assumed.** The build was to run on
-   the GPU box — needed there for Docker, not CUDA, since 039 is CPU-only — and that
-   machine's docker root is at 97% (17 G free of 455 G) with 104.6 GB of images reported
-   100% reclaimable. A failed 10-15 GB build could fill `/`, and pruning another workflow's
-   images is not this round's call to make. Locally, `docker` resolves to a Windows interop
-   shim that exists and does not work, which the harness now **probes** rather than
-   inferring from `PATH`: a runner that read `PATH` would have announced a capability it
-   does not have, which is the same error as declaring a blocker unprobed, in the opposite
-   direction.
+   **Closed. Measured out of the built image rather than read off the Dockerfile**, and
+   recorded in the README's *Resolved versions* table. The three pins held exactly
+   (ImmuneBuilder 1.2, ablang2 0.2.1, promb 1.0.2); the solver chose python 3.11.18,
+   anarci 2024.05.21, hmmer 3.4, openmm 8.6.1, pdbfixer 1.12, torch 2.15.0+cpu, biotite
+   1.6.0, biopython 1.88, numpy 2.4.6, scipy 1.17.1, pandas 3.1.1.
+
+   One wrinkle worth writing down because it will otherwise read as a contradiction:
+   **`anarci` reports two versions.** conda calls the package `2024.05.21`; the Python
+   distribution metadata calls it `1.3`. A provenance field recording either is correct,
+   and the two are the same package.
+
+   Getting here took a detour worth recording, because it is this workflow's own defect
+   class in a tool rather than in a test. The build was blocked on the GPU box sitting at
+   97% disk, and the clean-up I proposed was wrong twice over. I attributed ~26 GB of
+   reclaimable space to dangling images, reading `docker system df -v`'s UNIQUE SIZE
+   column; `docker image prune` then deleted 7 dangling images and reclaimed **0 B**,
+   because those layers were pinned by build-cache records and not by the images. The
+   space actually came from `builder prune`: **25.98 GB**, against the **366 kB** that
+   `docker system df` reported for build cache. The estimate was right — ~37 GB predicted,
+   35.6 GB returned — for entirely the wrong reason, which is a summary view agreeing with
+   a conclusion it did not support (§D4).
+
+   The box also appeared to be down for the better part of an hour, with no ping and no
+   SSH, and it was not: it had been up 97 days. The Tailscale client had been
+   re-authenticated onto the wrong tailnet, where it held zero peers and sat pending an
+   admin approval that would never have helped. The symptom was read correctly and the
+   cause wrongly.
 3. **Node 04 against a published value.** *(`H1`)* `compute_peptide_content` on promb's documented VH
    returns 0.7142857142857143. The only check with an externally fixed expected number.
 4. **Node 02 against the published benchmark.** *(`M1`)* Model antibodies with solved structures and
