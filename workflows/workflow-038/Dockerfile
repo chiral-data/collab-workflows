@@ -60,10 +60,17 @@ RUN pip install --no-cache-dir \
 
 # Bake the 1.91 GiB bioemu2-preview checkpoint into the image at a pinned revision, so the
 # sampling nodes run with HF_HUB_OFFLINE=1 and never reach for the network.
+#
+# snapshot_download writes its tree cache 0600, so a non-root reader cannot open it,
+# huggingface_hub reports it corrupted and falls back to the network -- which HF_HUB_OFFLINE=1
+# then refuses, failing the model load with a misleading offline-mode error. Read and traverse
+# only; the weights are never written at run time. The chmod shares this RUN because a chmod in
+# a later RUN copies every file it touches into a new layer, storing the checkpoint twice.
 RUN python -c "from huggingface_hub import snapshot_download; \
     snapshot_download('microsoft/bioemu2', \
       revision='dd4b0c1b69984b68edcb6200a544213be4d75242', \
-      allow_patterns=['checkpoints/bioemu2-preview/*'])"
+      allow_patterns=['checkpoints/bioemu2-preview/*'])" && \
+    chmod -R a+rX /models
 
 # Pre-warm the chemical component definitions.
 #
@@ -85,6 +92,10 @@ RUN python -c "from huggingface_hub import snapshot_download; \
 # A code outside it still needs network on first use, and every node that builds a topology
 # says exactly that when the fetch fails, naming the code -- which is how EOH, the ethanol in
 # 1CLL, was found: the fixture suite runs with no network and the failure named the component.
+#
+# Unlike the checkpoint, these two caches are written on first use for a code outside the 126,
+# so the directories themselves stay writable for an arbitrary UID. Sticky, as /tmp is. The
+# .cif files inside are only ever read and keep their mode.
 ENV BIOEMU2_CCD_CACHE=/models/ccd \
     BIOEMU2_TEMPLATE_CACHE=/models/templates
 
@@ -98,7 +109,9 @@ NAG NDG MAN BMA GAL GLC FUC XYP SIA ANP ACP AGS GNP GSP SF4 FES HEC HEB CLA BCL 
 MOO WO4 VO4 ALF BEF PGE 2PE TBU IPA MOH ACN URE GSH BOG LDA HED IMD PYR \
 XE KR UNX UNK DUM DOD'.split(); \
 [(build(code), print('warmed', code, flush=True)) for code in codes]; \
-print(f'pre-warmed {len(codes)} CCD codes')"
+print(f'pre-warmed {len(codes)} CCD codes')" && \
+    chmod -R a+rX /models/ccd /models/templates && \
+    chmod 1777 /models/ccd /models/templates
 
 # Report rendering (node 06) and analysis (node 05) need nothing beyond BioEmu2's own deps:
 # mdtraj, biotite, numpy and scipy all come in with bioemu2.
@@ -113,15 +126,5 @@ ENV HOME=/tmp \
     XDG_CACHE_HOME=/tmp/.cache \
     MPLCONFIGDIR=/tmp/.config/matplotlib \
     BIOEMU2_MSA_CACHE=/tmp/colabfold_msa
-
-# snapshot_download writes its tree cache 0600, so a non-root reader cannot open it,
-# huggingface_hub reports it corrupted and falls back to the network -- which HF_HUB_OFFLINE=1
-# then refuses, failing the model load with a misleading offline-mode error. Read and traverse
-# only; the weights are never written at run time.
-#
-# The two template caches are the exception: they ship pre-warmed but are written on first use
-# for a code outside the 126, so the directories themselves need to stay writable. Sticky, as
-# /tmp is. The .cif files inside are only ever read and keep their mode.
-RUN chmod -R a+rX /models && chmod 1777 /models/ccd /models/templates
 
 WORKDIR /workspace
