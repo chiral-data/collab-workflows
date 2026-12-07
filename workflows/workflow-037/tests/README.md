@@ -161,3 +161,24 @@ it, and a regression shows up as `FAIL` rather than as silence.
 3. Add `expect` entries naming existing checks. A new kind of check goes in the `CHECKS`
    table in `check_fixtures.py` and returns `(status, detail)` — the detail string should
    carry the numbers, so a failure reads as evidence rather than as an assertion.
+
+## Sample structure: `data/5o45_cropped.cif.zst`
+
+A cropped copy of PDB [5O45](https://www.rcsb.org/structure/5O45) (PD-L1), the target used by the
+RFD4-Proteina binder quickstart and by the correctness gate in `../rfd4_pipeline.md`.
+
+- **Source:** `docs/examples/inputs/5o45_cropped.cif.zst` in
+  [RosettaCommons/RFD4-Proteina](https://github.com/RosettaCommons/RFD4-Proteina)
+- **Licence:** BSD-3-Clause, same as RFD4-Proteina itself
+- **Retrieved:** 2026-11-13, 27,393 bytes
+
+Upstream's own binder spec for this target is `contig: "50-120, /0, A17-131"` — a 50 to 120 residue
+binder against chain A. This workflow derives the target segment from the structure itself rather
+than hardcoding it, so node 02 should produce the same span, which is what makes the crop worth
+keeping: fetching `pdb_id=5o45` from RCSB gives the **full** entry, where the same chain runs to
+label 129 (author 17 to 145) and a chain B is present, so `A17-131` cannot be reproduced from it.
+
+It lives here, and not in `input_files/`, because silva copies everything in `input_files/` into the
+first node's `inputs/` before every run, where it would override `pdb_id`. Nothing automated reads
+this file; it is for the manual per-node loop in `../rfd4_pipeline.md`. To use it as a real input,
+copy it into the workflow's input directory deliberately.

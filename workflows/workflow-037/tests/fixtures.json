@@ -119,7 +119,7 @@
     },
     {
       "id": "5O45",
-      "shape": "macrocyclic peptide bound to PD-L1 (this workflow's own sample input)",
+      "shape": "macrocyclic peptide bound to PD-L1 (this workflow's default pdb_id)",
       "evidence": "2 chains; 5 modified polymer components (9KK,CCS,MEA,NH2,SAR); 106 HETATM carrying a label_seq_id; 44 zero-occupancy atoms; altlocs A,B,C",
       "why": "The entry that first showed HETATM filtering shortens a chain. Also the only fixture with an altloc beyond B.",
       "params": {"PARAM_TARGET_CHAIN": "A", "PARAM_TASK": "binder_redesign", "PARAM_REDESIGN_CHAIN": "B"},

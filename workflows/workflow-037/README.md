@@ -100,8 +100,14 @@ One target structure, supplied either way:
 - **Upload** a `.cif`, `.pdb` or `.cif.zst` file into the workflow's input directory, or
 - **Set `pdb_id`** to an RCSB accession and let node 01 fetch it.
 
-An upload always wins over `pdb_id`. See [input_files/README.md](input_files/README.md) for the
-PD-L1 (5O45) sample target used by the correctness gate.
+**No local files are required** — `pdb_id` defaults to `5o45` (PD-L1), so the workflow runs out of
+the box and `input_files/` ships empty. Note that `5o45` from RCSB is the **full** entry: chain A is
+label 1–129 (author 17–145) and a chain B is present. The cropped chain-A copy that upstream's
+documented binder numbers refer to is kept at [tests/data/](tests/data/) and is not used by a run.
+
+An upload always wins over `pdb_id`, including over its default. Everything in `input_files/` is
+copied into node 01's inputs before the run, so a file left there overrides the accession on every
+run — that is why this workflow ships none.
 
 **Residue numbering matters.** `contig` and `conditions` in an RFD4 spec refer to the original
 mmCIF `label_seq_id`, not author numbering. RCSB files are author-numbered, so a hotspot copied
@@ -726,6 +732,12 @@ workflow nor workflow-026 does. The artifacts such a step would read are `*_gene
 `design_metrics.json`, not the exported FASTA.
 
 ## Troubleshooting
+
+**Node 01 used a structure I did not expect, and ignored `pdb_id`**
+An uploaded file always outranks the accession, and among uploads `.cif.zst` outranks `.cif`
+outranks `.pdb` — mmCIF first because PDB carries no `label_seq_id`. Node 01 prints a `NOTE:`
+naming the file it chose and any it ignored; if that names a file you did not mean to supply,
+clear the input directory and the run falls back to `pdb_id`.
 
 **Node 02: "Condition spec rejected by RFD4"**
 Upstream's own parser refused the spec, so the contig or a selection is wrong. Check

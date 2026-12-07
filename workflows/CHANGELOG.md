@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `a06e2509c7033b010fc43614e9fd840303588502`). Registered in `apps/applications.json`.
   - Designs are **not** SecureDNA-screened: the RFD4 CLI/Python path does no screening. No
     screening node by design; the README and report carry the notice.
+  - No local input files: `input_files/` ships empty and `pdb_id` defaults to `5o45`, so the
+    workflow runs out of the box. A sample shipped in `input_files/` would be copied into the
+    first node's `inputs/` on every run, which makes `pdb_id` unreachable; the cropped 5O45 used
+    by the manual correctness gate lives in `tests/data/` instead.
   - Design doc and open build-time questions in `workflows/workflow-037/rfd4_pipeline.md`.
 
 ## [2026-07-24]

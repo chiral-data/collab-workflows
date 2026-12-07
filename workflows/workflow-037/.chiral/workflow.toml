@@ -21,7 +21,7 @@ hint = "Design task: binder, motif_scaffold, monomer, or binder_redesign"
 
 [params.pdb_id]
 type = "string"
-default = ""
+default = "5o45"
 hint = "RCSB PDB accession to fetch as the target; ignored if a structure is uploaded"
 
 [params.target_chain]

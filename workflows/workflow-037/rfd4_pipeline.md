@@ -215,7 +215,7 @@ Per-node loop (`AI_WORKFLOW_GUIDE.md` §5), node 03 shown:
 
 ```bash
 mkdir -p /tmp/wf037/inputs /tmp/wf037/outputs
-cp workflows/workflow-037/input_files/5o45_cropped.cif.zst /tmp/wf037/inputs/
+cp workflows/workflow-037/tests/data/5o45_cropped.cif.zst /tmp/wf037/inputs/
 docker run --rm --gpus all \
   -v /tmp/wf037/inputs:/workspace/inputs \
   -v /tmp/wf037/outputs:/workspace/outputs \
@@ -233,9 +233,11 @@ nodes, confirm `report.html` renders with a populated Mol* viewer, then run unde
 `export SILVA_WORKFLOW_HOME=…` and capture the green-checkmark screenshot the §6 checklist requires.
 
 **Correctness gate:** the ground truth is the documented PD-L1 quickstart —
-`contig: "50-120, /0, A17-131"` against `5o45_cropped.cif.zst` must produce `num_replicates` designs
-whose binder chain length falls in [50, 120] and which contact the target. Anything else means the
-spec builder is mis-rendering.
+`contig: "50-120, /0, A17-131"` against `tests/data/5o45_cropped.cif.zst` must produce
+`num_replicates` designs whose binder chain length falls in [50, 120] and which contact the target.
+Anything else means the spec builder is mis-rendering. `A17-131` is reproducible only from the
+committed crop: the full RCSB entry numbers the same chain `A1-129`, so a silva run on the default
+`pdb_id=5o45` is the same gate stated against `A1-129`.
 
 ## Biosafety
 
