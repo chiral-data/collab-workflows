@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "last_updated": "2026-11-11",
+  "last_updated": "2026-12-07",
   "applications": [
     {
       "id": "boltz",
@@ -28,13 +28,13 @@
     {
       "id": "gromacs",
       "name": "GROMACS",
-      "version": "2025_09_05",
+      "version": "2026_12_05",
       "category": "Molecular Dynamics",
       "description": "Molecular dynamics simulation package",
-      "long_description": "GROMACS is a versatile package for molecular dynamics simulations, primarily designed for biochemical molecules. It provides high performance through GPU acceleration and optimized algorithms.",
-      "base_image": "nvcr.io/hpc/gromacs:2023.2",
+      "long_description": "GROMACS 2025.3 is a versatile package for molecular dynamics simulations, primarily designed for biochemical molecules. It provides high performance through GPU acceleration and optimized algorithms.",
+      "base_image": "mambaorg/micromamba:2.3.3 + conda-forge gromacs 2025.3 (CUDA)",
       "registry": "ghcr.io/chiral-data",
-      "image_path": "/gromacs:2025_09_05",
+      "image_path": "/gromacs:2026_12_05",
       "tags": [
         "simulation",
         "molecular-dynamics",
@@ -44,7 +44,7 @@
       "requirements": {
         "gpu": true,
         "memory_gb": 4,
-        "cuda_version": "11.0"
+        "cuda_version": "12.9"
       },
       "documentation_url": "https://www.gromacs.org"
     },
