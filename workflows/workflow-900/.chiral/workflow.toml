@@ -1,2 +1,4 @@
 name = "Sleep"
-description = "CPU steps for exercising job behaviour: one sleeps for a configurable duration (`sleep_seconds`, default 120s), one prints many lines quickly with optional stderr. Not for main."
+description = "CPU steps for exercising job behaviour: one sleeps for a configurable duration (`sleep_seconds`, default 120s), one prints many lines quickly with optional stderr."
+# Hidden from the Blueprints list except where test Blueprints are enabled.
+test_only = true
