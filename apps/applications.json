@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "last_updated": "2026-11-12",
+  "last_updated": "2026-12-07",
   "applications": [
     {
       "id": "boltz",
@@ -28,13 +28,13 @@
     {
       "id": "gromacs",
       "name": "GROMACS",
-      "version": "2025_09_05",
+      "version": "2026_12_05",
       "category": "Molecular Dynamics",
       "description": "Molecular dynamics simulation package",
-      "long_description": "GROMACS is a versatile package for molecular dynamics simulations, primarily designed for biochemical molecules. It provides high performance through GPU acceleration and optimized algorithms.",
-      "base_image": "nvcr.io/hpc/gromacs:2023.2",
+      "long_description": "GROMACS 2025.3 is a versatile package for molecular dynamics simulations, primarily designed for biochemical molecules. It provides high performance through GPU acceleration and optimized algorithms.",
+      "base_image": "mambaorg/micromamba:2.3.3 + conda-forge gromacs 2025.3 (CUDA)",
       "registry": "ghcr.io/chiral-data",
-      "image_path": "/gromacs:2025_09_05",
+      "image_path": "/gromacs:2026_12_05",
       "tags": [
         "simulation",
         "molecular-dynamics",
@@ -44,7 +44,7 @@
       "requirements": {
         "gpu": true,
         "memory_gb": 4,
-        "cuda_version": "11.0"
+        "cuda_version": "12.9"
       },
       "documentation_url": "https://www.gromacs.org"
     },
@@ -327,6 +327,30 @@
         "cuda_version": "11.8"
       },
       "documentation_url": "https://github.com/lbcb-sci/RiNALMo"
+    },
+    {
+      "id": "rfd4-proteina",
+      "name": "RFD4-Proteina",
+      "version": "2026_11_25",
+      "category": "Protein Design",
+      "description": "Generative de novo protein design (binders, motif scaffolds, monomers)",
+      "long_description": "RFD4-Proteina (RosettaCommons + NVIDIA GenAIR) is a generative protein design model superseding RFdiffusion 1/2/3, covering monomers, binders, motif scaffolding, antibodies and enzymes from a single condition-spec interface. This image installs the CUDA 12 profile and bakes in the matched flow + autoencoder checkpoint pair at a pinned revision. Note: the CLI path performs no SecureDNA screening, so designs are unscreened.",
+      "base_image": "python:3.12-slim",
+      "registry": "ghcr.io/chiral-data",
+      "image_path": "/rfd4-proteina:2026_11_25",
+      "tags": [
+        "protein",
+        "protein-design",
+        "generative",
+        "ml",
+        "gpu"
+      ],
+      "requirements": {
+        "gpu": true,
+        "memory_gb": 16,
+        "cuda_version": "12.6"
+      },
+      "documentation_url": "https://huggingface.co/nvidia/RFD4-Proteina"
     },
     {
       "id": "bioemu2",
