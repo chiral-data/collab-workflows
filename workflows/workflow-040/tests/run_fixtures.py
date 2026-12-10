@@ -824,9 +824,12 @@ def docker_available(disabled):
     env = dict(os.environ)
     # The GPU host's own ~/.bashrc exports a DOCKER_HOST that does not exist, and a
     # non-login shell then reports no images rather than an error. Point at the rootless
-    # socket when it is there.
+    # socket when it is there -- but only when DOCKER_HOST is UNSET, which is what
+    # run_c6.sh:50 does. Overriding a DOCKER_HOST the caller set sends the probe, and
+    # then every node, to a different daemon than the one they chose; on a machine
+    # running two, the suite silently reads the wrong image.
     socket = f"/run/user/{os.getuid()}/docker.sock" if hasattr(os, "getuid") else None
-    if socket and os.path.exists(socket):
+    if not env.get("DOCKER_HOST") and socket and os.path.exists(socket):
         env["DOCKER_HOST"] = f"unix://{socket}"
         os.environ["DOCKER_HOST"] = env["DOCKER_HOST"]
     probe = subprocess.run(["docker", "image", "inspect", IMAGE],
