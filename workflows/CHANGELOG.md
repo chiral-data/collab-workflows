@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-12-10]
+
+### Changed
+
+- workflow-900 (Sleep): marked `test_only = true` in `.chiral/workflow.toml` (#295), so the
+  Blueprints list shows it only where test Blueprints are enabled.
+
 ## [2026-11-20]
 
 ### Added
@@ -200,6 +207,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     independent draws, not a trajectory; the README and `report.html` both lead with this.
   - Design doc, decisions and open build-time questions in
     `workflows/workflow-038/bioemu2_pipeline.md`.
+
 ## [2026-11-11]
 
 ### Added
