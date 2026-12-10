@@ -830,6 +830,12 @@ omission.
   on a designed sequence, and `C5` is the only thing that would say how it ranks designs
   that were not built to be easy.
 
+  The sample now committed in [../input_files/](../input_files/) does **not** satisfy
+  this. Those three structures come from `make_designs.py`, so they carry one repeated
+  design cycle at three lengths; they make the workflow runnable without 037, which is a
+  different claim from ranking designs nobody built to be easy. `C5` stays blocked until
+  real designs land.
+
 ~~**Run by hand, not yet run:** `C6`.~~ **Done**, and it found a node 03 defect plus two
 defects in its own judge. See [reference/tier2-phase1-controls.md](reference/tier2-phase1-controls.md).
 
