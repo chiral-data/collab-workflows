@@ -15,9 +15,11 @@ default = 6
 hint    = "Number of AlphaFold2 recycling iterations"
 
 [params.msa_mode]
-type    = "string"
-default = "mmseqs2_uniref_env"
-hint    = "MSA mode: mmseqs2_uniref_env (required for interface metrics; queries the public ColabFold MSA server) or single_sequence (faster, but iPTM and interface PAE are not meaningful)"
+type        = "enum"
+default     = "mmseqs2_uniref_env"
+hint        = "MSA mode: the three mmseqs2_* values query the public ColabFold MSA server (mmseqs2_uniref_env is required for interface metrics); single_sequence sends nothing, but iPTM and interface PAE are not meaningful"
+# colabfold_batch's --msa-mode choices in ColabFold 1.6.1, which the image is built from.
+enum_values = ["mmseqs2_uniref_env", "mmseqs2_uniref_env_envpair", "mmseqs2_uniref", "single_sequence"]
 
 # Declares, rather than blocks, what leaves the machine. See the workflow README
 # section "What this workflow sends outside your machine" for why the default stays.
@@ -26,3 +28,16 @@ name  = "ColabFold MSA server"
 host  = "api.colabfold.com"
 sends = ["binder sequence", "receptor sequence"]
 when  = { param = "msa_mode", equals = "mmseqs2_uniref_env" }
+
+# The other two values query the same server; only single_sequence sends nothing.
+[[external_services]]
+name  = "ColabFold MSA server"
+host  = "api.colabfold.com"
+sends = ["binder sequence", "receptor sequence"]
+when  = { param = "msa_mode", equals = "mmseqs2_uniref_env_envpair" }
+
+[[external_services]]
+name  = "ColabFold MSA server"
+host  = "api.colabfold.com"
+sends = ["binder sequence", "receptor sequence"]
+when  = { param = "msa_mode", equals = "mmseqs2_uniref" }
