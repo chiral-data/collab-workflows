@@ -126,6 +126,33 @@ writing down:
 So scripts here set `DOCKER_HOST=unix:///run/user/1009/docker.sock` explicitly rather than
 relying on the profile.
 
+## What this workflow sends outside your machine
+
+**By default, nothing.** `msa_source` defaults to `file`, and with that default no node
+opens a socket. Node 03's offline behaviour is tested under `docker run --network none`,
+and the Tier 1 suite runs the whole tree that way.
+
+One node can reach the network, and only when asked:
+
+| | |
+| --- | --- |
+| Node | `01b-align-target` |
+| Turned on by | `msa_source = "server"` |
+| Host | `api.colabfold.com` |
+| What is sent | the target chain sequence, one sequence per run |
+| What is never sent | the designed binder sequences |
+
+The target chain is public native protein, normally straight from the PDB. The designed
+binders are a different matter: they *are* inputs to this node, carried in
+`design_inventory.json`, and what keeps them out of the outgoing payload is a check run
+immediately before the POST (`assert_no_designed_sequence()`), not their absence. The
+fixture case `egress-refuses-a-designed-sequence` shows that check refusing.
+
+To keep it off, leave `msa_source` at `file` and supply the alignment yourself, or run
+Phase 1, which needs no alignment at all. `PARAM_MSA_HOST_URL` overrides the host, but no
+parameter table declares it, so it is reachable only by setting the environment variable
+directly.
+
 ## Parameters
 
 Declared once, at workflow level. See [`.chiral/workflow.toml`](.chiral/workflow.toml) for

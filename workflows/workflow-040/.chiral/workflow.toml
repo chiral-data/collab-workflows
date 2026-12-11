@@ -94,7 +94,7 @@ hint = "Phase 2 interface scoring: predict the design as a TARGET:BINDER complex
 [params.msa_source]
 type = "string"
 default = "file"
-hint = "Where 01b-align-target gets the target alignment: 'file' reads an a3m from its inputs, 'server' queries the MSA server. 'file' is the default so that EGRESS HAS TO BE ASKED FOR -- a run that does not ask for it never opens a socket. Only the target sequence is ever sent, and the designed binders are not inputs to that node"
+hint = "Where 01b-align-target gets the target alignment: 'file' reads an a3m from its inputs, 'server' queries the MSA server. 'file' is the default so that EGRESS HAS TO BE ASKED FOR -- a run that does not ask for it never opens a socket. Only the target sequence is ever sent. The designed binders ARE inputs to that node, riding in design_inventory.json, and are kept out of the payload by assert_no_designed_sequence() immediately before the POST -- by a check, not by their absence"
 
 [params.min_msa_sequences]
 type = "integer"

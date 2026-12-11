@@ -49,10 +49,23 @@ gpu = "none"
 #
 # PARAM_MSA_SOURCE defaults to "file", so egress has to be asked for; a run that does not
 # ask for it never opens a socket.
-[network]
-egress = "optional"
-hosts = ["api.colabfold.com"]
-reason = "MSA server for the target chain only; see validation_pipeline.md §4"
+# Declared in the repo's format, [[external_services]], documented in
+# AI_WORKFLOW_GUIDE.md §1.6 and rolled out across the repo by #299. This node carried an
+# ad-hoc [network] table before that convention existed; it said the same thing in a
+# shape nothing else used, so it is replaced rather than kept beside it. Disclosure, not
+# enforcement: silva ignores this section, and what actually keeps a designed sequence
+# out of the payload is assert_no_designed_sequence(), checked immediately before the
+# POST.
+#
+# `when` names msa_source = "server" because that is the value that opens the socket. The
+# host is DEFAULT_HOST in script.py; PARAM_MSA_HOST_URL can override it, but no
+# [params.msa_host_url] table declares it, so it is reachable only by setting the
+# environment variable directly.
+[[external_services]]
+name  = "ColabFold MSA server"
+host  = "api.colabfold.com"
+sends = ["target chain sequence (public native protein, not the designed binders)"]
+when  = { param = "msa_source", equals = "server" }
 
 [scripts]
 run = "run.sh"
