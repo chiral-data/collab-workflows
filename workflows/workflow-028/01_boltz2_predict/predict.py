@@ -130,6 +130,11 @@ def validate_holo_yaml(filepath):
 # Prediction
 # ---------------------------------------------------------------------------
 
+# boltz 2.2.1 defaults --msa_server_url to this address; stated explicitly so an
+# image rebuild cannot silently change where sequences go. Declared in job.toml.
+MSA_SERVER_URL = "https://api.colabfold.com"
+
+
 def run_boltz_predict(input_file, diffusion_samples, recycling_steps, use_msa_server, accelerator="gpu"):
     """Run 'boltz predict' and collect all outputs to ./outputs/."""
     os.makedirs("./outputs", exist_ok=True)
@@ -148,6 +153,9 @@ def run_boltz_predict(input_file, diffusion_samples, recycling_steps, use_msa_se
     ]
     if str(use_msa_server).lower() == "true":
         cmd.append("--use_msa_server")
+        # Pin the destination here rather than inherit boltz's default,
+        # so what leaves the machine is visible in this repo.
+        cmd += ["--msa_server_url", MSA_SERVER_URL]
 
     print(f"Running: {' '.join(cmd)}", flush=True)
     result = subprocess.run(cmd, capture_output=False, text=True)

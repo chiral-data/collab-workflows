@@ -23,3 +23,12 @@ hint = "Number of recycling steps for structure refinement"
 type = "boolean"
 default = true
 hint = "Use MSA server for multiple sequence alignment"
+
+# Declares, rather than blocks, what leaves the machine. See
+# AI_WORKFLOW_GUIDE.md section 1.6. The URL is passed explicitly by the node
+# script rather than inherited from boltz's default.
+[[external_services]]
+name  = "ColabFold MSA server"
+host  = "api.colabfold.com"
+sends = ["target sequence from node 00/02"]
+when  = { param = "use_msa_server", equals = true }

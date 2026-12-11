@@ -100,7 +100,7 @@ when  = { param = "msa_mode", equals = "mmseqs2_uniref_env" }
 - `name`: what the service is, for a human reader.
 - `host`: where the data goes. If a parameter can change the host, give the default and say so in the README.
 - `sends`: what leaves the machine, phrased so a user can judge whether it is sensitive.
-- `when`: optional. It names the parameter value that turns the call on. Leave it out if the call always happens.
+- `when`: optional. It names the parameter value that turns the call on, in the parameter's own type (`equals = true` for a boolean, `equals = "hosted"` for a string). Leave it out if the call always happens, or if the condition is one `when` cannot express — overstating the egress is the safe direction.
 
 Build-time downloads (pip, conda, model weights) and fixed demo URLs carry no user data and are not declared.
 
