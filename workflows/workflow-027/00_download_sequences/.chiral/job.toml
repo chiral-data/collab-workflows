@@ -42,3 +42,12 @@ hint = "Max target sequences to fetch from NCBI"
 type = "integer"
 default = 5
 hint = "Max close-relative sequences to fetch for exclusion screening (whole-genome mode capped at 5 if >10MB total)"
+
+# Declares, rather than blocks, what leaves the machine. See
+# AI_WORKFLOW_GUIDE.md section 1.6.
+# No `when`: the fetch is skipped only when target_fasta names a local file,
+# which the schema cannot express. Overstating the egress is the safe direction.
+[[external_services]]
+name  = "NCBI Entrez"
+host  = "eutils.ncbi.nlm.nih.gov"
+sends = ["target organism name", "target gene name", "the user's email address (NCBI policy)", "NCBI API key, when set"]
