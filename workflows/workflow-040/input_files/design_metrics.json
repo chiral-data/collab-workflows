@@ -1,5 +1,5 @@
 {
-  "n_designs": 3,
+  "n_designs": 4,
   "contact_cutoff_angstrom": 8.0,
   "designed_chain_convention": "the chain absent from the run's target, read from the generation manifest",
   "metrics_are_geometric_only": true,
@@ -9,7 +9,7 @@
   "securedna_screened": false,
   "designs": [
     {
-      "design": "design_0_compact_generated.cif",
+      "design": "design_0_compact30_generated.cif",
       "n_chains": 2,
       "designed_chain": "B",
       "designed_chain_source": "manifest-target-chains",
@@ -30,7 +30,7 @@
       "chain_lengths": "B:30;A:60"
     },
     {
-      "design": "design_1_helix_generated.cif",
+      "design": "design_1_helix40_generated.cif",
       "n_chains": 2,
       "designed_chain": "B",
       "designed_chain_source": "manifest-target-chains",
@@ -51,7 +51,7 @@
       "chain_lengths": "B:40;A:80"
     },
     {
-      "design": "design_2_extended_generated.cif",
+      "design": "design_2_extended50_generated.cif",
       "n_chains": 2,
       "designed_chain": "B",
       "designed_chain_source": "manifest-target-chains",
@@ -70,6 +70,27 @@
       "min_interchain_ca_distance_A": 17.4,
       "steric_clash": false,
       "chain_lengths": "B:50;A:100"
+    },
+    {
+      "design": "design_3_compact60_generated.cif",
+      "n_chains": 2,
+      "designed_chain": "B",
+      "designed_chain_source": "manifest-target-chains",
+      "designed_length": 60,
+      "total_length": 180,
+      "designed_sequence": "ALEKIAELKAALEKIAELKAALEKIAELKAALEKIAELKAALEKIAELKAALEKIAELKA",
+      "hydrophobic_fraction": 0.6,
+      "net_charge": 0,
+      "radius_of_gyration_A": 7.21,
+      "expected_radius_of_gyration_A": 10.43,
+      "compactness_ratio": 0.69,
+      "overextended": false,
+      "chain_breaks": 0,
+      "n_interface_contacts": 68,
+      "n_target_residues_contacted": 23,
+      "min_interchain_ca_distance_A": 6.0,
+      "steric_clash": false,
+      "chain_lengths": "B:60;A:120"
     }
   ]
 }
