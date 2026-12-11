@@ -83,6 +83,28 @@ Key things Claude needs to know about the format:
 - Dependencies are declared centrally in `workflow.toml`, not in individual `job.toml` files
 - Silva auto-maps each parameter key to an environment variable: `[params.my_param]` → `PARAM_MY_PARAM`. Scripts read these with shell defaults (e.g., `${PARAM_MY_PARAM:-value}`) or `os.environ.get()` in Python. You do **not** need to add an `env` field.
 - Only nodes with upstream dependencies appear in `[dependencies]` (the first node is omitted)
+- A node that sends user data to a third party at run time declares it in `[[external_services]]` (below)
+
+### 1.6 Declaring External Services
+
+If a node sends anything the user supplied (sequences, structures, IDs, molecule names, an email address) to a server you do not run, declare it in that node's `job.toml`. Add one `[[external_services]]` entry per host, after the param tables:
+
+```toml
+[[external_services]]
+name  = "ColabFold MSA server"
+host  = "api.colabfold.com"
+sends = ["binder sequence", "receptor sequence"]
+when  = { param = "msa_mode", equals = "mmseqs2_uniref_env" }
+```
+
+- `name`: what the service is, for a human reader.
+- `host`: where the data goes. If a parameter can change the host, give the default and say so in the README.
+- `sends`: what leaves the machine, phrased so a user can judge whether it is sensitive.
+- `when`: optional. It names the parameter value that turns the call on, in the parameter's own type (`equals = true` for a boolean, `equals = "hosted"` for a string). Leave it out if the call always happens, or if the condition is one `when` cannot express — overstating the egress is the safe direction.
+
+Build-time downloads (pip, conda, model weights) and fixed demo URLs carry no user data and are not declared.
+
+The section is **disclosure, not enforcement**: Silva currently ignores it, even a malformed one, and nothing blocks the call. Never put an `image` key in it. The image-build CI reads `job.toml` with a plain grep for `^image`. If the node's default sends user data off the machine, also say so in the workflow README: what is sent, where to, and how to turn it off. Reference: `workflows/workflow-029/04_fold_and_filter/.chiral/job.toml` and its README section "What this workflow sends outside your machine".
 
 ---
 

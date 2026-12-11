@@ -13,3 +13,11 @@ type = "string"
 default = "5kir"
 hint = "PDB ID to download (e.g., 5kir, 1hsg)"
 env = "PARAM_PDB_ID"
+
+# Declares, rather than blocks, what leaves the machine. See
+# AI_WORKFLOW_GUIDE.md section 1.6.
+# Biopython's PDBList, not a direct RCSB call: its default server is wwPDB.
+[[external_services]]
+name  = "wwPDB (via Biopython PDBList)"
+host  = "files.wwpdb.org"
+sends = ["receptor PDB ID"]

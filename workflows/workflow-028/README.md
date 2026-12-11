@@ -30,6 +30,16 @@ Use this workflow when you have a protein sequence and a ligand SMILES and want 
 
 **When NOT to use:** If you already have a high-quality crystal structure (≤ 2.5 Å, co-crystallized ligand), use **workflow-025** (Vina vs GNINA comparison) instead — it skips the expensive structure-prediction step and uses a more mature docking pipeline. This workflow is also not appropriate for large-scale virtual screening (hundreds of ligands): Uni-Mol Docking V2 is slower than AutoDock Vina/GNINA and requires GPU. For high-throughput SMILES-based property prediction without docking, see **workflow-014** (ADMET-AI).
 
+## What this workflow sends outside your machine
+
+**By default, node 01 sends the target sequence and the ligand specification to a third-party server.** `use_msa_server` defaults to `true`, which makes `boltz predict` build each MSA by querying the public ColabFold server at `api.colabfold.com`. The node passes that address explicitly rather than inheriting it from `boltz`. Structures, confidence metrics and reports stay local.
+
+For a published target this is harmless. **For an unpublished sequence it may not be.**
+
+**To avoid it,** set `use_msa_server = false`. Nothing then leaves the machine, at the cost of accuracy: without evolutionary signal the prediction is markedly worse for anything but a well-represented fold. To keep the accuracy without the egress, run your own MMseqs2 server and change `MSA_SERVER_URL` in `01_boltz2_predict/`.
+
+The same fact is declared as an `[[external_services]]` section in `01_boltz2_predict/.chiral/job.toml`. Nothing reads that section yet.
+
 ## Architecture and data flow
 
 ```

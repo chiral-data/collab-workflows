@@ -13,3 +13,9 @@ type = "string"
 default = '["3672", "2662"]'
 hint = "JSON array of PubChem CIDs"
 env = "PARAM_LIGAND_IDS"
+# Declares, rather than blocks, what leaves the machine. See
+# AI_WORKFLOW_GUIDE.md section 1.6.
+[[external_services]]
+name  = "PubChem PUG REST"
+host  = "pubchem.ncbi.nlm.nih.gov"
+sends = ["ligand PubChem CIDs"]
