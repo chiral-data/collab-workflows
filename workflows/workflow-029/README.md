@@ -72,9 +72,9 @@ Recommended structure quality: resolution ≤ 3.0 Å, no non-standard residues u
 
 **By default, node 04 sends your binder and receptor sequences to a third-party server.**
 
-`msa_mode` defaults to `mmseqs2_uniref_env`, which builds each multiple sequence alignment by querying the public ColabFold MSA server at `api.colabfold.com`. One query goes out per predicted complex, carrying the designed binder sequence and the receptor sequence extracted from your target. Nothing else leaves the machine: coordinates, scores and reports stay local.
+`msa_mode` defaults to `mmseqs2_uniref_env`, which builds each multiple sequence alignment by querying the public ColabFold MSA server at `api.colabfold.com`. The other two `mmseqs2_*` values, `mmseqs2_uniref_env_envpair` and `mmseqs2_uniref`, query the same server with the same sequences; only `single_sequence` sends nothing. One query goes out per predicted complex, carrying the designed binder sequence and the receptor sequence extracted from your target. Nothing else leaves the machine: coordinates, scores and reports stay local.
 
-The same fact is declared in machine-readable form as an `[[external_services]]` section in `04_fold_and_filter/.chiral/job.toml`, naming the host, what is sent, and the parameter value that triggers it. Nothing reads that section yet; it is there so the egress travels with the node rather than only with this document.
+The same fact is declared in machine-readable form as `[[external_services]]` sections in `04_fold_and_filter/.chiral/job.toml`, one for each `msa_mode` value that queries the server, naming the host, what is sent, and the value that triggers it. Nothing reads them yet; they are there so the egress travels with the node rather than only with this document.
 
 For the bundled IL-2 demo this is harmless. **For a proprietary target it may not be** — a run at the production profile (`num_designs=100`, `num_seq_per_target=8`) is roughly 800 predictions and about 1,600 sequence queries to a service run by someone else.
 
@@ -153,7 +153,7 @@ For the bundled target, `A38,A42,A45,A68` are the IL-2 residues that contact IL-
 
 **Goal:** Fold each designed sequence as a binder:receptor complex and apply four structural self-consistency filters.
 
-**Process:** Iterates over every sequence record in every FASTA file (creating one ColabFold job per sequence, not per file). **This is the node that makes outbound network calls** — one MSA query per prediction under the default `msa_mode`; see the disclosure section above. For each sequence, concatenates the binder sequence and the receptor sequence extracted from `validated_target.pdb` with a `:` separator to form the ColabFold multimer input. Runs `colabfold_batch` with AlphaFold2 multimer v3. Extracts metrics from `*_scores_rank_001_*.json`: iPTM directly; pLDDT for the binder as `mean(plddt[:binder_length])`; interface PAE as the mean of the off-diagonal cross-chain block of the PAE matrix. Computes Cα RMSD by aligning folded chain A against the backbone PDB by sequence position (not residue number), recording a `bb_rmsd_unavailable` fail reason if the length difference exceeds 5 residues.
+**Process:** Iterates over every sequence record in every FASTA file (creating one ColabFold job per sequence, not per file). **This is the node that makes outbound network calls** — one MSA query per prediction under any `mmseqs2_*` `msa_mode`; see the disclosure section above. For each sequence, concatenates the binder sequence and the receptor sequence extracted from `validated_target.pdb` with a `:` separator to form the ColabFold multimer input. Runs `colabfold_batch` with AlphaFold2 multimer v3. Extracts metrics from `*_scores_rank_001_*.json`: iPTM directly; pLDDT for the binder as `mean(plddt[:binder_length])`; interface PAE as the mean of the off-diagonal cross-chain block of the PAE matrix. Computes Cα RMSD by aligning folded chain A against the backbone PDB by sequence position (not residue number), recording a `bb_rmsd_unavailable` fail reason if the length difference exceeds 5 residues.
 
 **Scientific notes:** The receptor is folded whole, and a gap in the deposited coordinates is therefore presented to AlphaFold2 as though a peptide bond spanned it. ColabFold cannot express a gap inside a chain, so the alternatives were measured rather than argued:
 
@@ -240,7 +240,9 @@ Chain D is usable, but its 38-residue gap leaves the target presenting as two lo
 
 | Value | Description |
 |---|---|
-| `mmseqs2_uniref_env` (default) | Build each MSA by querying the public ColabFold server. Required for the interface metrics to mean anything. **Sends your sequences to a third party** — see the disclosure section above. |
+| `mmseqs2_uniref_env` (default) | Build each MSA, which the interface metrics need, by querying the public ColabFold server. **Sends your sequences to a third party** — see the disclosure section above. |
+| `mmseqs2_uniref_env_envpair` | As the default, and also searches the environmental databases for the paired multimer MSA. **Sends your sequences to the same server.** |
+| `mmseqs2_uniref` | UniRef30 only, without the environmental databases. **Sends your sequences to the same server.** |
 | `single_sequence` | No network, no MSA. iPTM and interface PAE are not meaningful and `min_iptm` / `max_pae_interaction` become unreachable. |
 
 **Trade-off:** this is the one parameter that decides whether the workflow is self-contained. The default is not self-contained, deliberately, because the interface half of the funnel is worthless without an MSA. Choose `single_sequence` when the target is confidential and you intend to judge designs on the binder metrics alone — binder pLDDT and Cα RMSD remain valid in that mode.
