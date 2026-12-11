@@ -19,6 +19,8 @@ type        = "enum"
 default     = "mmseqs2_uniref_env"
 hint        = "MSA mode: the three mmseqs2_* values build an MSA by querying the public ColabFold MSA server; single_sequence sends nothing, but iPTM and interface PAE are not meaningful"
 # colabfold_batch's --msa-mode choices in ColabFold 1.6.1, which the image is built from.
+# Keep in sync when the image is bumped: a new value would otherwise be refused,
+# or run undeclared if it queries the MSA server.
 enum_values = ["mmseqs2_uniref_env", "mmseqs2_uniref_env_envpair", "mmseqs2_uniref", "single_sequence"]
 
 # Declares, rather than blocks, what leaves the machine. See the workflow README
