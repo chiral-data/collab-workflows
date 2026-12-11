@@ -7,3 +7,10 @@ image = "ghcr.io/chiral-data/smina:2025_11_06"
 
 [scripts]
 run = "run.sh"
+
+# Declares, rather than blocks, what leaves the machine. See
+# AI_WORKFLOW_GUIDE.md section 1.6.
+[[external_services]]
+name  = "RCSB PDB"
+host  = "files.rcsb.org"
+sends = ["PDB ID"]

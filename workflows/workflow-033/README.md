@@ -25,6 +25,23 @@ Do not use this workflow for small-molecule docking (use workflow-025), single-c
 
 ---
 
+## What this workflow sends outside your machine
+
+**By default, every compute node sends your target and designs to NVIDIA's hosted API (`health.api.nvidia.com`).** `nim_mode` defaults to `hosted`:
+
+| Node | Service | What is sent |
+|---|---|---|
+| 01 | MSA-search NIM | target chain sequence |
+| 02 | RFdiffusion NIM | prepared target coordinates, hotspot residues, binder length range |
+| 03 | ProteinMPNN NIM | generated binder–target complex structures |
+| 04 | Boltz-2 NIM | binder sequences, target sequence and its MSA |
+
+Your `NVIDIA_API_KEY` is sent with each call. Node 01 also downloads the target from RCSB (`files.rcsb.org`), which sends the PDB ID, whatever `nim_mode` is set to.
+
+**To avoid it,** set `nim_mode = "local"` and run the four NIMs yourself on `localhost`. That way only the RCSB download leaves the machine. Each node's `.chiral/job.toml` declares the same calls in an `[[external_services]]` section; nothing reads or enforces that section.
+
+---
+
 ## Architecture and data flow
 
 ```text
