@@ -74,7 +74,7 @@ Recommended structure quality: resolution ≤ 3.0 Å, no non-standard residues u
 
 `msa_mode` defaults to `mmseqs2_uniref_env`, which builds each multiple sequence alignment by querying the public ColabFold MSA server at `api.colabfold.com`. The other two `mmseqs2_*` values, `mmseqs2_uniref_env_envpair` and `mmseqs2_uniref`, query the same server with the same sequences; only `single_sequence` sends nothing. One query goes out per predicted complex, carrying the designed binder sequence and the receptor sequence extracted from your target. Nothing else leaves the machine: coordinates, scores and reports stay local.
 
-The same fact is declared in machine-readable form as `[[external_services]]` sections in `04_fold_and_filter/.chiral/job.toml`, one for each `msa_mode` value that queries the server, naming the host, what is sent, and the value that triggers it. Chiral reads them to list the node's outside services (chiral-data/chiral-service-saas#1210, on staging but not yet in production), so the egress travels with the node rather than only with this document.
+The same fact is declared in machine-readable form as `[[external_services]]` sections in `04_fold_and_filter/.chiral/job.toml`, one for each `msa_mode` value that queries the server, naming the host, what is sent, and the value that triggers it. Chiral reads them to show a node's outside services before a run, so the egress travels with the node rather than only with this document.
 
 For the bundled IL-2 demo this is harmless. **For a proprietary target it may not be** — a run at the production profile (`num_designs=100`, `num_seq_per_target=8`) is roughly 800 predictions and about 1,600 sequence queries to a service run by someone else.
 
@@ -240,7 +240,7 @@ Chain D is usable, but its 38-residue gap leaves the target presenting as two lo
 
 | Value | Description |
 |---|---|
-| `mmseqs2_uniref_env` (default) | Build each MSA by querying the public ColabFold server. Required for the interface metrics to mean anything. **Sends your sequences to a third party** — see the disclosure section above. |
+| `mmseqs2_uniref_env` (default) | Build each MSA, which the interface metrics need, by querying the public ColabFold server. **Sends your sequences to a third party** — see the disclosure section above. |
 | `mmseqs2_uniref_env_envpair` | As the default, and also searches the environmental databases for the paired multimer MSA. **Sends your sequences to the same server.** |
 | `mmseqs2_uniref` | UniRef30 only, without the environmental databases. **Sends your sequences to the same server.** |
 | `single_sequence` | No network, no MSA. iPTM and interface PAE are not meaningful and `min_iptm` / `max_pae_interaction` become unreachable. |

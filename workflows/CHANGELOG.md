@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - workflow-029 (node 04): `msa_mode` is now an enum of ColabFold's four `--msa-mode` values, and
   `[[external_services]]` declares the ColabFold MSA server for all three `mmseqs2_*` values,
-  not only the default (chiral-data/chiral-service-saas#1352). The README says the same.
+  not only the default. The README says the same.
 
 ## [2026-12-10]
 

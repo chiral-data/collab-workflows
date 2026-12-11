@@ -17,7 +17,7 @@ hint    = "Number of AlphaFold2 recycling iterations"
 [params.msa_mode]
 type        = "enum"
 default     = "mmseqs2_uniref_env"
-hint        = "MSA mode: the three mmseqs2_* values query the public ColabFold MSA server (mmseqs2_uniref_env is required for interface metrics); single_sequence sends nothing, but iPTM and interface PAE are not meaningful"
+hint        = "MSA mode: the three mmseqs2_* values build an MSA by querying the public ColabFold MSA server; single_sequence sends nothing, but iPTM and interface PAE are not meaningful"
 # colabfold_batch's --msa-mode choices in ColabFold 1.6.1, which the image is built from.
 enum_values = ["mmseqs2_uniref_env", "mmseqs2_uniref_env_envpair", "mmseqs2_uniref", "single_sequence"]
 
