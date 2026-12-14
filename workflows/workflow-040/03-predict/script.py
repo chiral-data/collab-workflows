@@ -29,8 +29,10 @@ job_id from whichever sorts first (818954e9). The defence is that ColabFold name
 outputs after the record id and node 02 writes exactly one record per design, so every
 file already carries the design it belongs to.
 
-Run colabfold_batch into a scratch directory per design, then move its files out under
-that prefix. On a name collision, keep a disambiguating prefix rather than overwriting:
+Run colabfold_batch into a scratch directory per design AND per mode, then move its files
+out under that prefix. Per mode because colabfold_batch makes one query per file in the
+directory it is given, so the two arms of one design sharing a directory means the second
+arm runs both -- see assert_one_query(), which now refuses it. On a name collision, keep a disambiguating prefix rather than overwriting:
 workflow-037 node 03 flattens the same way and had to learn this twice -- first that the
 real layout nests one level deeper than it assumed, then that flattening a tree can
 collide and the old code would have overwritten one file with another silently
@@ -112,6 +114,13 @@ Assertions
   * a rank_001 scores file and a rank_001 PDB exist per design, found by the design's own
     filename prefix. Never glob across designs.
   * the residue count in the returned structure matches expected_residues.
+  * exactly one predictor-readable file is staged per invocation, checked BEFORE launching
+    and under --dry-run too (assert_one_query). colabfold_batch makes one query per file in
+    the directory it is handed, so this is the difference between the invocation this node
+    recorded and the one it actually ran.
+  * colabfold_batch's own log names no query it skipped (skipped_queries). It logs a
+    per-query MSA failure and continues, so a stray query neither changes the exit code nor
+    removes the surviving query's rank_001 files -- §8.3 twice over.
 
 Partial failure
 ---------------
@@ -596,6 +605,60 @@ def rank_one(names, pattern, suffix, prefer=None):
     return sorted(candidates)[0]
 
 
+# What colabfold_batch will read as a query if it finds it in the input directory.
+# From colabfold/input.py:337, verified in the colabfold:2026_10_08 image rather than
+# recalled: anything else in the directory is skipped by the predictor.
+QUERY_SUFFIXES = (".a3m", ".fasta", ".faa", ".fa", ".pdb", ".cif")
+
+# ColabFold logs a per-query MSA failure and CONTINUES to the next query
+# (colabfold/batch.py:1460-1462: `logger.exception(...)` then `continue`), so the process
+# still exits 0 and the surviving query still writes its rank_001 files. Both of this
+# node's success checks -- returncode and the rank_001 artifact -- are blind to it.
+SKIPPED_QUERY_RE = re.compile(r"Could not get MSA/templates for (\S+?):")
+
+
+def assert_one_query(scratch_in, design, mode):
+    """Refuse before launching if the input directory would be more than one query.
+
+    This is the guard the comment above the directory has always claimed. It is checked
+    rather than asserted because the claim was false for both arms of every Phase 2 run,
+    and nothing noticed: §8.13, a guard that cannot be shown refusing is not a guard.
+    """
+    readable = sorted(
+        name for name in os.listdir(scratch_in)
+        if name.lower().endswith(QUERY_SUFFIXES)
+    )
+    if len(readable) != 1:
+        fail(
+            f"'{design}' ({mode}) staged {len(readable)} predictor-readable file(s) in "
+            f"{scratch_in} -- {readable}. colabfold_batch makes one query per file in a "
+            "directory, so this invocation would run "
+            f"{len(readable)} prediction(s) while this node recorded one. Refusing the "
+            "whole run: a stray query is not a failure the exit code or the rank_001 "
+            "check can see (§8.3), and when the stray one is a designed binder's bare "
+            "fasta it is also an egress the manifest would deny."
+        )
+
+
+def skipped_queries(outputs, out_dir):
+    """Queries colabfold_batch logged as skipped, from its own log file.
+
+    Returns a sorted list of job names. Read from the collected `*_log.txt` rather than
+    from stdout, which is block-buffered (C6, see predictor_tail).
+    """
+    found = set()
+    for name in sorted(name for name in outputs if name.endswith("_log.txt")):
+        try:
+            with open(os.path.join(out_dir, name), errors="replace") as handle:
+                for line in handle:
+                    match = SKIPPED_QUERY_RE.search(line)
+                    if match:
+                        found.add(match.group(1))
+        except OSError:
+            continue
+    return sorted(found)
+
+
 def main():
     dry_run = "--dry-run" in sys.argv
 
@@ -681,10 +744,25 @@ def main():
             print(f"  {design}: FAILED, declared input missing", flush=True)
             continue
 
-        # One input directory per design, holding exactly one file. colabfold_batch takes
-        # a directory, and a directory with two designs in it is 026's conflation bug.
-        scratch_in = os.path.join("./cf", design, "in")
-        scratch_out = os.path.join("./cf", design, "out")
+        # One input directory per design AND per mode, holding exactly one file.
+        # colabfold_batch takes a directory and makes ONE QUERY PER FILE in it --
+        # `for file in sorted(input_path.iterdir())`, colabfold/input.py:334, accepting
+        # .a3m/.fasta/.faa/.fa/.pdb/.cif -- so a directory with two readable inputs is two
+        # predictions, which is 026's conflation bug.
+        #
+        # `mode` is in this path because it was not, and the consequence was not
+        # hypothetical. Node 02 appends the mono record before the cplx record for each
+        # design, so mono ran first and left mono_<design>.fasta behind; the cplx arm then
+        # copied its a3m in beside it; and every complex invocation ran a SECOND query over
+        # the designed binder's bare fasta. A bare fasta gets a3m_lines=None, so under
+        # --msa-mode mmseqs2_uniref_env that query goes to the MSA server: with a network
+        # the designed sequence leaves the host while 01b's target_alignment.json still
+        # records binder_sent_anywhere=false, because 01b can only speak for its own
+        # payload. MEASURED: it executed in every Phase 2 control run, run 3 -- the run
+        # Gate B Phase 2 was declared on -- included, where the retained predictor log
+        # carries five `Could not get MSA/templates for mono_C13` retries.
+        scratch_in = os.path.join("./cf", design, record["mode"], "in")
+        scratch_out = os.path.join("./cf", design, record["mode"], "out")
         os.makedirs(scratch_in, exist_ok=True)
         os.makedirs(scratch_out, exist_ok=True)
 
@@ -770,6 +848,11 @@ def main():
             shutil.copyfile(a3m_path, os.path.join(scratch_in, a3m_name))
         else:
             shutil.copyfile(fasta, os.path.join(scratch_in, record["path"]))
+
+        # Checked every run, including --dry-run, because the copies above happen before
+        # the dry-run branch and so the directory is populated either way. That is what
+        # makes this catchable in CI with no GPU.
+        assert_one_query(scratch_in, design, record["mode"])
 
         argv = build_argv(
             record, scratch_in, scratch_out, num_models, this_recycle, this_msa_mode
@@ -871,6 +954,25 @@ def main():
                     "(§8.3): the check is on the artifact, not the status."
                 )
             else:
+                skipped = skipped_queries(entry["outputs"], "./outputs")
+                if skipped:
+                    # The run exited 0 and wrote its rank_001 files, so neither check above
+                    # can see this. It is recorded as a failure rather than a note because
+                    # a query this node did not intend ran at all, and the one case that
+                    # produced it sent a designed sequence towards the MSA server.
+                    entry["status"] = "failed"
+                    entry["skipped_queries"] = skipped
+                    entry["reason"] = (
+                        f"colabfold_batch exited 0 and wrote rank_001, but its own log "
+                        f"records {len(skipped)} query(ies) it could not get an MSA for "
+                        f"and skipped: {', '.join(skipped)}. This node staged one query, "
+                        "so the predictor read something it was not given. Exit codes see "
+                        "nothing (§8.3) and neither does the artifact check, because the "
+                        "query that survived still wrote its files."
+                    )
+                    print(f"  {design}: FAILED, predictor skipped {skipped}", flush=True)
+                    results.append(entry)
+                    continue
                 entry["scores_rank_001"] = scores
                 entry["pdb_rank_001"] = pdb
                 chains = read_pdb_chains(os.path.join("./outputs", pdb))

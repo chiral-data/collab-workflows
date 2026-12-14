@@ -38,6 +38,28 @@ image = "colabfold:2026_10_08"
 # no counterpart, since use_gpu = false was already 0.5.0's default.
 use_gpu = true
 
+# NOT DECLARED, and that is the honest state rather than an omission. `description` above
+# says "offline", and until the fix below that claim rested entirely on the harness:
+# every committed run pins this node with `docker run --network none`
+# (tests/run_controls_phase2.sh:198, :212, run_controls.sh:130, run_c6.sh:80), and nothing
+# in this manifest asks the platform for the same thing. Under Silva the node therefore
+# gets whatever network the container ambiently has.
+#
+# That mattered. The scratch input directory used to be keyed on `design` alone, so the
+# complex arm ran a second query over the designed binder's bare fasta and, under
+# `mmseqs2_uniref_env`, sent it to the MSA server. `--network none` is the only reason no
+# designed sequence left the host. The directory is now keyed on design AND mode and
+# assert_one_query() refuses more than one staged query, so the stray query cannot be
+# built; but a declaration here would have made the platform refuse the egress too, which
+# is the stronger guarantee.
+#
+# An `egress = "none"` counterpart to 01b's `egress = "optional"` is the obvious thing to
+# add. It is NOT added here because this silva build has no `validate` subcommand to check
+# the value against (probed, 2026-12-14), and shipping an unrecognised key into a
+# production manifest to assert a security property would be asserting rather than
+# measuring -- the exact habit this workflow exists to avoid. Add it once the accepted
+# values are confirmed against the platform.
+
 [resources]
 gpu = "required"
 

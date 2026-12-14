@@ -607,6 +607,25 @@ has to be reachable even when part of the report fails. `tests/falsify_controls.
 because neither defect was visible by reading the code; both turned up the first time the
 judge was asked to refuse something.
 
+**A third instance, and this one got past both of node 03's success checks at once.** Node
+03 keyed its scratch input directory on `design` alone, so the mono and cplx arms of one
+design shared it and the complex invocation ran a second query over the designed binder's
+bare fasta. ColabFold logs a per-query MSA failure and **continues**
+(`colabfold/batch.py:1460-1462`), so the process exits 0 *and* the surviving query still
+writes its `rank_001` files. Node 03 checks the returncode and then checks for `rank_001`.
+Neither can see a query that was skipped, because the evidence of the extra query is only
+in the predictor's own log and in the staged directory. It ran in all three Phase 2
+control runs, run 3 — the run Gate B Phase 2 was declared on — included, and the record in
+`tests/reference/tier2-phase2-controls.md` said "nothing here is a crash being read as a
+result" for three weeks.
+
+The lesson this adds to the two above: **two checks that are both downstream of the same
+artifact are one check.** Returncode and `rank_001` presence both only ever look at what
+the process left behind, so anything that leaves the expected artifact behind satisfies
+both. The check that caught it reads the *input* the node staged, before the predictor
+runs — a different side of the operation entirely, which is the same "parser that is not
+the one under test" rule applied to a directory instead of a file.
+
 ### 8.4 A check that passes for the wrong reason is worse than no check
 
 It is also evidence, which is what makes it worse. Four instances in 037:

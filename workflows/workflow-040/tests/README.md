@@ -604,17 +604,20 @@ thresholds, so a mislabelled control miscalibrates the whole workflow.
 
 ## Scope
 
-66 experiments, 58 distinct checks, all implemented, all invoked, none vacuous.
+68 experiments, 59 distinct checks, all implemented, all invoked, none vacuous. Counted
+from `fixtures.json` rather than carried forward: the `rejections` row below had been
+stale at 11 since a case was added without this table being touched, which is the same
+defect class as every other stale sentence here.
 
 | Section | Cases | Phase 1 | Phase 2 | Blocked |
 |---|---|---|---|---|
 | `ingest` | 14 | 11 | 3 | — |
-| `predict` | 6 | 5 | 1 | — |
+| `predict` | 7 | 5 | 2 | — |
 | `scoring` | 23 | 15 | 8 | — |
-| `rejections` | 11 | 9 | 2 | — |
+| `rejections` | 12 | 9 | 3 | — |
 | `controls` (GPU) | 12 | 7 | 5 | 1 |
 
-So Phase 1's gate is 40 CI cases plus 7 GPU controls, and Phase 2 adds 14 CI cases and 5
+So Phase 1's gate is 40 CI cases plus 7 GPU controls, and Phase 2 adds 16 CI cases and 5
 controls. Nothing is blocked on the harness any more: the six generator shapes four
 `ingest` cases were waiting on are built, and the one case still blocked is `C5`, which
 needs real archived 037 designs that are not in this repo.
@@ -629,16 +632,16 @@ print({k: len(v) for k, v in d.items() if isinstance(v, list)})'
 
 ### Where it stands
 
-All 55 CI cases run, on both paths. Measured on the host interpreter on 2026-11-22,
-after the Phase 2 cases and the egress guard landed:
+All 56 CI cases run, on both paths. Measured on the host interpreter on 2026-12-14,
+after `one-query-per-input-dir` landed:
 
 | | |
 |---|---|
-| cases | **55 pass, 0 FAIL, 0 gap** of 55 |
-| checks | 58 named, 58 implemented, 58 invoked |
-| falsification | 56 broken by a corruption, 3 not in the tree and accounted for, **0 vacuous** |
+| cases | **56 pass, 0 FAIL, 0 gap** of 56 |
+| checks | 59 named, 59 implemented, 59 invoked |
+| falsification | 57 broken by a corruption, 3 not in the tree and accounted for, **0 vacuous** |
 | Gate A on the host | **met** |
-| Gate A **in the image** | **met on the full 55-case suite, complex path and the egress guard included** — 54 pass, 0 FAIL, 1 gap of 55, 58/58 checks, 56 falsified, 2 not in the tree, 0 vacuous. Evidence at `~/wf040-evidence/tier1-image-55case-egress/`, with the tree's md5s recorded beside the verdict and matching the committed tree. The one gap is `sigterm_ignoring_child_killed`, by design |
+| Gate A **in the image** | **met on the full 56-case suite, complex path, egress guard and the one-query check included** — 55 pass, 0 FAIL, 1 gap of 56, 59/59 checks, 57 falsified, 2 not in the tree, 0 vacuous. Measured 2026-12-14. Evidence at `~/wf040-evidence/tier1-image-56case-onequery/`, with the tree's md5s recorded beside the verdict: 52 files compared against the committed tree, **zero differing**. The one gap is `sigterm_ignoring_child_killed`, by design |
 | Gate B Phase 1 | **met**, measured twice on the GPU, offline; `C6` met separately |
 | Gate B Phase 1, falsified | 6 mutations, 6 refused — and that pass found 2 defects in the judge |
 | Gate B Phase 2 | **met**, on `C13`/`C14`, run 3. `iptm` **0.8400 against 0.2700, margin +0.5700** (gating); `pae_interaction` 9.8550 against 23.4140. First Phase 2 control with **both chains above 70**: `plddt_target` 90.30, `plddt_binder_in_complex` **88.92**, which is the measurement this repo had never made, that a designed sequence folds unaided in a complex. Two limits printed by the judge itself: `C14` is an **easy** negative, its binder floored at 32.35, so part of the margin is a badly modelled chimera; and the gate shows direction and dynamic range, **not calibration**. Evidence `~/wf040-evidence/tier2-phase2-c13-met/` |
@@ -745,6 +748,7 @@ found when it finally ran, is the only reason to believe the check means anythin
 | `argv-model-type-cplx` → `argv_includes` | a record asking for the multimer model | passes, and found the harness reading one argv per design where the complex path runs two |
 | `monomer-on-complex-path` | the single-chain refusal to live somewhere reachable | passes. Node 01b refuses: a monomer declares no target chain, so there is nothing to align |
 | `cplx-input-missing-colon` | an input that reaches node 03 missing its colon | passes, and moved node 03's guard from a per-design failure to a hard stop |
+| `one-query-per-input-dir` → `one_query_per_input_dir` | nothing: written after the defect below was measured | passes. One predictor-readable file per staged directory, across both arms |
 
 Four defects came out of making them run, and none of them was visible from reading the
 code:
@@ -781,6 +785,53 @@ measured lesson (`755d4af2`) — is untouched for actual prediction failures.
 A fifth, smaller one: node 03's warning counted prediction records and called them
 designs, so a design whose monomer was fine and whose complex was not read as
 "1 of 2 design(s) have no usable prediction: design_0". Both counts are stated now.
+
+**A sixth, and the suite did not find it — a real batch did.** Recorded here because where
+a defect came from is part of what the suite's coverage claim is worth. Node 03 keyed its
+scratch input directory on `design` alone, so both arms of one design shared
+`./cf/<design>/in`: node 02 appends the mono record first, mono ran first and left its
+fasta behind, and the cplx arm copied its a3m in beside it. `colabfold_batch` makes **one
+query per file** in the directory it is handed (`colabfold/input.py:334`, read in the
+image), so every complex invocation ran a second query over the designed binder's bare
+fasta — which, having no alignment, goes to the MSA server under `mmseqs2_uniref_env`.
+
+The comment directly above that line had claimed the opposite for as long as the line
+existed: *"a directory with two designs in it is 026's conflation bug"*, and in the cplx
+branch, *"the fasta is deliberately not copied in beside it"*. Both describe the intended
+behaviour. Neither was checked, which is §8.13 — a guard that cannot be shown refusing is
+not a guard — and the claim being in a comment rather than in a check is the whole reason
+it survived.
+
+Nothing caught it for three Phase 2 runs because ColabFold logs a per-query MSA failure
+and *continues* (`colabfold/batch.py:1460-1462`), so the process exits 0 and the surviving
+query still writes `rank_001`. Node 03's two success checks — returncode, then the
+`rank_001` artifact — are both blind to a query that was skipped. §8.3, "exit codes see
+nothing", firing on this node's own checks.
+
+Measured in the retained predictor logs: five `Could not get MSA/templates for mono_C8` and
+five for `mono_C9` in each of runs 1 and 2, and five each for `mono_C13` and `mono_C14` in
+**run 3 — the run Gate B Phase 2 was declared on**. `Query 1/2` and `Query 2/2` each appear
+30 times across the three runs against `Query 1/1` 18 times. The control numbers are
+unaffected: the a3m query produced them and ran normally. What was wrong is that node 03
+reported a two-query invocation as a one-query success. Corrected in
+[`reference/tier2-phase2-controls.md`](reference/tier2-phase2-controls.md).
+
+Fixed three ways, because the defect had three separate places it could have been caught:
+the scratch path is keyed on design **and** mode; `assert_one_query()` refuses more than
+one predictor-readable file before launching, under `--dry-run` too; and
+`skipped_queries()` fails a design whose predictor log names a query it skipped. The first
+makes it impossible, the second makes it visible in CI with no GPU, and the third would
+catch any other route to the same end. Enforced by `one-query-per-input-dir` and falsified
+by `share-input-dir-between-arms`, which restores exactly the shared directory.
+
+One thing this does **not** fix: node 03's `job.toml` still declares no `[network]`
+section, so the offline guarantee in its own `description` rests on every harness pinning
+it with `docker run --network none` rather than on the platform. Under Silva it gets
+whatever network the container ambiently has. An `egress = "none"` counterpart to 01b's
+`egress = "optional"` is the obvious addition and is deliberately **not** made yet: this
+silva build has no `validate` subcommand to check the value against, and shipping an
+unrecognised key to assert a security property would be asserting rather than measuring.
+Stated in the manifest's own comment so it is a known gap rather than a silence.
 
 ### One claim each run cannot make
 

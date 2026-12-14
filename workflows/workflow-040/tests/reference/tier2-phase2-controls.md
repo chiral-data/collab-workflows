@@ -38,6 +38,41 @@ said so itself before the judge did. See finding 1.
 All four predictions completed: `status=ok` for both designs in both modes. Nothing here is
 a crash being read as a result.
 
+**That sentence was true and silently incomplete, and the correction is recorded here rather
+than in a later file.** Node 03 keyed its scratch input directory on `design` alone, so both
+arms of one design shared `./cf/<design>/in`. Node 02 appends the mono record before the
+cplx record, so mono ran first and left `mono_<design>.fasta` behind, and the complex arm
+copied its a3m in beside it. `colabfold_batch` makes **one query per file** in the directory
+it is handed (`colabfold/input.py:334`, read in the image), so **every complex invocation in
+this run and in runs 2 and 3 ran a second query** over the designed binder's bare fasta.
+
+It failed, because a bare fasta carries no alignment and `--msa-mode mmseqs2_uniref_env`
+sends it to the MSA server, which `--network none` blocked. ColabFold logs a per-query MSA
+failure and *continues* (`colabfold/batch.py:1460-1462`), so the process still exited 0 and
+the surviving a3m query still wrote its `rank_001` files. Node 03's two success checks —
+returncode, then the `rank_001` artifact — are both blind to a query that was skipped, which
+is §8.3 twice over, on this node.
+
+Measured in the retained logs of all three runs:
+
+| run | queries skipped, from the predictor's own log |
+|---|---|
+| `20261122-065331` | 5 × `mono_C8`, 5 × `mono_C9` (the five MMseqs2 retries each) |
+| `20261122-115101` | 5 × `mono_C8`, 5 × `mono_C9` |
+| `20261125-125537` — **run 3, the MET run** | 5 × `mono_C13`, 5 × `mono_C14` |
+
+`Query 1/2` and `Query 2/2` each appear 30 times across the three runs, against `Query 1/1`
+18 times.
+
+**The numbers in this file are unaffected**: the a3m query is the one that produced them and
+it ran normally, offline, with the flags recorded above. What was wrong is that node 03
+reported a two-query invocation as a one-query success, and that this file said so. Fixed by
+keying the scratch path on `design` *and* `mode`, by `assert_one_query()` refusing more than
+one predictor-readable file before launching, and by `skipped_queries()` failing a design
+whose predictor log names a query it skipped. Enforced in CI with no GPU by
+`one-query-per-input-dir`, falsified by `share-input-dir-between-arms`, which restores
+exactly the state described above.
+
 ## What came out
 
 | | role | `iptm` | `pae_interaction` | `plddt_target` | `plddt_binder_in_complex` |

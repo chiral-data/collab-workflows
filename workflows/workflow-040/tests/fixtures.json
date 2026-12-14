@@ -430,6 +430,23 @@
       "harness": "shape=compact n=1 len=10 stage=predict-dry"
     },
     {
+      "id": "one-query-per-input-dir",
+      "tier": "ci",
+      "phase": 2,
+      "why": "colabfold_batch makes ONE QUERY PER FILE in the directory it is given (colabfold/input.py:334, verified in the colabfold:2026_10_08 image). The scratch path was keyed on design alone, so the mono and cplx arms of one design shared ./cf/<design>/in: mono ran first and left its fasta, the cplx arm copied its a3m in beside it, and every complex invocation ran a second query over the designed binder's bare fasta -- which under mmseqs2_uniref_env goes to the MSA server. Nothing caught it for three Phase 2 runs, run 3 included, because ColabFold logs a per-query MSA failure and continues (batch.py:1460-1462): the process exits 0 and the surviving query still writes rank_001, so neither the returncode check nor the artifact check can see it. Measured in the retained logs of wf040-controls-phase2/20261125-125537, which carry five 'Could not get MSA/templates for mono_C13' retries.",
+      "pins": "\u00a76, \u00a78.3",
+      "params": {
+        "PARAM_SCORE_INTERFACE": "true"
+      },
+      "expect": [
+        {
+          "check": "one_query_per_input_dir",
+          "finding": "\u00a78.3"
+        }
+      ],
+      "harness": "shape=compact n=1 len=10 stage=predict-dry"
+    },
+    {
       "id": "timeout-kills-process-group",
       "tier": "ci",
       "phase": 1,

@@ -38,6 +38,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -853,6 +854,47 @@ def c_argv_excludes(c, spec):
     return (PASS if not offenders else FAIL), (
         detail if not offenders else f"{flag} present for {sorted(offenders)}. " + detail
     )
+
+
+QUERY_SUFFIXES = (".a3m", ".fasta", ".faa", ".fa", ".pdb", ".cif")
+
+
+def c_one_query_per_input_dir(c, spec):
+    """Every scratch input directory node 03 staged holds exactly one readable file.
+
+    colabfold_batch makes ONE QUERY PER FILE in the directory it is handed
+    (colabfold/input.py:334, verified in the colabfold:2026_10_08 image). The scratch path
+    used to be keyed on design alone, so the mono and cplx arms of one design shared a
+    directory: the second arm ran two queries, the stray one over the designed binder's
+    bare fasta, which under mmseqs2_uniref_env goes to the MSA server.
+
+    Nothing caught it for three Phase 2 runs because ColabFold logs a per-query MSA
+    failure and continues (batch.py:1460-1462), so the process exits 0 and the surviving
+    query still writes rank_001. This reads the staged directories themselves rather than
+    the exit code, which is the only place the difference is visible (§8.3).
+    """
+    root = c.path("n3", "cf")
+    if not os.path.isdir(root):
+        return GAP, (f"node 03 staged no ./cf tree at {root}; nothing ran, so there is no "
+                     f"input directory to check. node 03 rc={c.rc('n3')}")
+    staged = {}
+    for dirpath, _dirnames, filenames in os.walk(root):
+        if os.path.basename(dirpath) != "in":
+            continue
+        readable = sorted(n for n in filenames if n.lower().endswith(QUERY_SUFFIXES))
+        staged[os.path.relpath(dirpath, root)] = readable
+    if not staged:
+        return GAP, f"no 'in' directory anywhere under {root}; node 03 rc={c.rc('n3')}"
+    offenders = {d: names for d, names in staged.items() if len(names) != 1}
+    detail = (f"{len(staged)} staged input director(ies): "
+              + "; ".join(f"{d} -> {names}" for d, names in sorted(staged.items())))
+    if offenders:
+        return FAIL, (
+            f"{len(offenders)} director(ies) would run more than one query: "
+            + "; ".join(f"{d} -> {names}" for d, names in sorted(offenders.items()))
+            + ". " + detail
+        )
+    return PASS, detail
 
 
 def c_argv_includes(c, spec):
@@ -1812,6 +1854,13 @@ CHECKS = {
         "the mono case wants alphafold2_ptm and the complex case "
         "alphafold2_multimer_v3, so a hardcoded model type fails one of them.",
     ),
+    "one_query_per_input_dir": (
+        c_one_query_per_input_dir,
+        "reads the staged ./cf/<design>/<mode>/in directories. A scratch path keyed on "
+        "design alone puts both arms' files in one directory, which colabfold_batch reads "
+        "as two queries; it then skips the one it cannot align and still exits 0, so this "
+        "is the only check that can see it.",
+    ),
     "no_network_reached": (
         c_no_network_reached,
         "fails on any URL-shaped argument, any api.colabfold.com line in the log, or "
@@ -2146,6 +2195,40 @@ def x_batch_fasta(d):
         os.remove(os.path.join(where, name))
     open(os.path.join(where, "batch.fasta"), "w").write(body)
     return f"collapsed {len(files)} per-design FASTAs into one batch.fasta"
+
+
+def x_share_input_dir_between_arms(d):
+    """Put both arms' inputs in one directory: node 03 exactly as it behaved before.
+
+    Reproduces the scratch path being keyed on design alone. colabfold_batch makes one
+    query per file in a directory, so the restored state is the two-query invocation that
+    ran in every Phase 2 control run and that nothing noticed, because ColabFold skips the
+    query it cannot align and still exits 0.
+    """
+    root = os.path.join(d, "n3", "cf")
+    if not os.path.isdir(root):
+        return None
+    moved = []
+    for design in sorted(os.listdir(root)):
+        design_dir = os.path.join(root, design)
+        modes = sorted(m for m in os.listdir(design_dir)
+                       if os.path.isdir(os.path.join(design_dir, m)))
+        if len(modes) < 2:
+            continue
+        target = os.path.join(design_dir, modes[0], "in")
+        if not os.path.isdir(target):
+            continue
+        for other in modes[1:]:
+            src = os.path.join(design_dir, other, "in")
+            if not os.path.isdir(src):
+                continue
+            for name in sorted(os.listdir(src)):
+                shutil.copyfile(os.path.join(src, name), os.path.join(target, name))
+                moved.append(f"{other}/{name}")
+    if not moved:
+        return None
+    return (f"copied {len(moved)} file(s) into the first arm's input directory "
+            f"({', '.join(moved)}), restoring the shared ./cf/<design>/in")
 
 
 def x_second_record_in_mono(d):
@@ -2724,6 +2807,9 @@ CORRUPTIONS = [
     ("empty-cplx-half", x_empty_cplx_half),
     ("drop-colon-from-cplx", x_drop_colon_from_cplx),
     ("batch-fasta", x_batch_fasta),
+    # Before the blunt deletions, per the ordering note: this restores the exact pre-fix
+    # state of the scratch tree, which is a much better demonstration than a missing file.
+    ("share-input-dir-between-arms", x_share_input_dir_between_arms),
     ("break-declared-lengths", x_break_declared_lengths),
     ("wrong-model-type", x_wrong_model_type),
     ("add-host-url", x_add_host_url),
