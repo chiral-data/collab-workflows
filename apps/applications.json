@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "last_updated": "2026-12-07",
+  "last_updated": "2026-12-15",
   "applications": [
     {
       "id": "boltz",
@@ -376,6 +376,29 @@
         "cuda_version": "12.6"
       },
       "documentation_url": "https://github.com/microsoft/bioemu2"
+    },
+    {
+      "id": "rdkit",
+      "name": "RDKit",
+      "version": "2026_12_15",
+      "category": "Cheminformatics",
+      "description": "Cheminformatics toolkit: SMILES handling, descriptors, fingerprints, depiction",
+      "long_description": "RDKit 2026.09.1 from conda-forge with pandas, numpy and scipy, for CPU-only cheminformatics nodes such as SMILES validation and standardization, descriptor and fingerprint calculation, substructure filtering and molecule depiction. Runs as an arbitrary host UID.",
+      "base_image": "mambaorg/micromamba:2.3.3 + conda-forge rdkit 2026.09.1",
+      "registry": "ghcr.io/chiral-data",
+      "image_path": "/rdkit:2026_12_15",
+      "tags": [
+        "cheminformatics",
+        "smiles",
+        "fingerprint",
+        "cpu"
+      ],
+      "requirements": {
+        "gpu": false,
+        "memory_gb": 2,
+        "cuda_version": null
+      },
+      "documentation_url": "https://www.rdkit.org"
     }
   ]
 }
