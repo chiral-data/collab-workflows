@@ -19,6 +19,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - workflow-900 (Sleep): marked `test_only = true` in `.chiral/workflow.toml` (#295), so the
   Blueprints list shows it only where test Blueprints are enabled.
+## [2026-11-25]
+
+### Added
+
+- workflow-040: Binder Design Validation — **Gate A is met in the image on all 55 cases;
+  Gate B Phase 1 and Phase 2 are met on the GPU** (6 nodes: 01-ingest-designs,
+  01b-align-target, 02-build-prediction-inputs, 03-predict, 04-score,
+  05-filter-and-report). Depends on workflow-037: it reads 037's `*_generated.cif` and
+  `design_metrics.json`, and extends `workflow-037/tests/make_designs.py` in place. Four
+  sample designs ship in `input_files/`, with the `design_metrics.json` workflow-037 node
+  04 wrote for them, so 040 runs end to end without running 037 first.
+  - The self-consistency filter 037 deliberately omits. Every metric 037 reports is
+    geometric, and all of them look ordinary on a design that folds into nothing, so each
+    sequence is refolded with a predictor that never saw it and compared against the
+    backbone it was designed as.
+  - Reads 037's structures rather than its exported FASTA: a sequence alone cannot be
+    compared against a backbone that stayed behind.
+  - Two tiers gate the merge. Tier 1 scores hand-built predictions whose correct answer is
+    known, and every passing check is broken on purpose and required to fail, because 037
+    shipped four checks that passed for the wrong reason. Tier 2 runs real predictions on
+    the GPU under `--network none` against designed positive and negative controls.
+  - `plddt_binder` is measured and does not gate alone: a 115-residue poly-alanine scores
+    95.81, above the real design. `sc_rmsd_A` is the metric doing the discriminating.
+  - Interface scoring (`score_interface`) is built, off by default and **uncalibrated**.
+    `iptm` and `pae_interaction` are reported and do not gate, pending Phase 3 controls.
+  - `01b-align-target` is the only node permitted egress, declared as
+    `[[external_services]]` per AI_WORKFLOW_GUIDE.md §1.6. The designed sequences ARE
+    inputs to it, carried in `design_inventory.json`; what keeps them out of the outgoing
+    payload is `assert_no_designed_sequence()` immediately before the POST, checked by the
+    suite. The declaration is disclosure, not enforcement.
+  - Designs remain un-screened upstream, and passing validation makes synthesis more
+    likely: the SecureDNA notice travels into every artifact here.
+  - Design doc and decisions in `workflows/workflow-040/validation_pipeline.md`; suite and
+    merge gate in `workflows/workflow-040/tests/README.md`.
 
 ## [2026-11-20]
 
