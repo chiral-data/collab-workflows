@@ -11,7 +11,7 @@ docker pull ghcr.io/chiral-data/<app_name>:<date_tag>
 
 Where:
 
-- `<app_name>`: The name of the application (e.g., `boltz`, `gromacs`).
+- `<app_name>`: The name of the application (e.g., `boltz`, `gromacs`, `rdkit`).
 - `<date_tag>`: The version or date-based tag for the image. This typically represents a specific build on that day.
   The latest `gromacs` `date_tag` is `2026_12_05` (GROMACS 2025.3).
   **Example:** To pull the `gromacs` application image using the current tag:
