@@ -30,6 +30,22 @@ plddt_target    the same for the target. Phase 2. DIAGNOSTIC ONLY -- no threshol
 iptm            Phase 2.
 pae_interaction Phase 2: mean PAE over BOTH off-diagonal blocks, averaged.
 
+Merged from 037, and what this node does with it
+------------------------------------------------
+The gen_* columns are 037's numbers, read and not recomputed. Two of them travel together
+on purpose: gen_steric_clash is 037's verdict and gen_min_interchain_ca_a is the distance
+it rests on. 037 computes the verdict as `min_distance is not None and min_distance <
+3.8`, so an UNMEASURABLE design -- a monomer, a target chain that did not resolve -- comes
+back false, reading exactly like a design measured and clean. Carrying the distance is
+what separates them, and it is also why this node never restates the 3.8 A threshold.
+
+A clashing design is SUNK in the order and is not failed. The reason it cannot simply gate
+is that design_metrics.json is an optional input: a threshold built on an absent file
+admits everything and can never be shown refusing (§8.13). The reason it must not be
+ignored either is that sc_rmsd_A is blind to a clash by construction, so the gate will
+pass one -- measured, at 0.2832 A and 96.97 plddt_binder
+(tests/reference/real-batch-24design-5o45.md).
+
 Superimpose, and map by position
 --------------------------------
 Two independent traps here, and the test suite has a case for each.
@@ -195,6 +211,15 @@ COLUMNS = [
     "gen_overextended",
     "gen_chain_breaks",
     "gen_steric_clash",
+    # The distance that verdict rests on, carried so 040 never restates 037's 3.8 A
+    # threshold in order to say something about it (CLAUDE.md: read the upstream fact).
+    # It also separates two cases the boolean alone cannot. 037 computes the flag as
+    # `min_distance is not None and min_distance < CLASH_CA_DISTANCE_A`, so a design whose
+    # inter-chain distance could not be measured AT ALL -- a monomer, or a target chain
+    # that did not resolve -- comes back False, indistinguishable from a design measured
+    # and clean. With the distance beside it, a number means measured and a blank means
+    # there was nothing to measure.
+    "gen_min_interchain_ca_a",
     "gen_n_interface_contacts",
 ]
 
@@ -967,9 +992,29 @@ def main():
             row["gen_overextended"] = gen.get("overextended")
             row["gen_chain_breaks"] = gen.get("chain_breaks")
             row["gen_steric_clash"] = gen.get("steric_clash")
+            row["gen_min_interchain_ca_a"] = gen.get("min_interchain_ca_distance_A")
             row["gen_n_interface_contacts"] = gen.get("n_interface_contacts")
         rows.append(row)
         reasons[entry["design"]] = null_reasons
+
+    # Clashing designs sink to the bottom; numeric order is kept within each group. 037
+    # does the same in its own report and for the same reason (e8326b55): a design whose
+    # backbone passes through the target scores the HIGHEST raw contact count there is, so
+    # a metric that rewards contact rewards exactly the design that should rank last.
+    #
+    # 040 has a second reason, and it is the stronger one. sc_rmsd_A cannot see a clash by
+    # construction -- the monomer prediction never sees the target -- so a design can
+    # occupy the same space as its target and still recover its own backbone perfectly.
+    # design_4 of the first real batch measured 0.2832 A at 96.97 plddt_binder with its
+    # chains through the target, and passed both gating thresholds
+    # (tests/reference/real-batch-24design-5o45.md).
+    #
+    # This moves the ROW and nothing else. `passes`, `failed_thresholds` and every metric
+    # are untouched, and 037's flag does not quietly become a threshold here:
+    # design_metrics.json is an OPTIONAL input (required=False above), so a gate built on
+    # it would admit everything whenever the file is absent -- a guard that cannot be shown
+    # refusing. Sinking is the strongest claim that stays true when the input is missing.
+    rows.sort(key=lambda r: (bool(r.get("gen_steric_clash")), natural_key(r["design"])))
 
     scored = [r for r in rows if r["status"] == "scored"]
     passing = [r for r in scored if r["passes"]]
@@ -1017,7 +1062,10 @@ def main():
             "are reported with their thresholds beside them; set "
             "PARAM_GATE_ON_INTERFACE=true to gate anyway."
         ),
-        "order": "numeric by design name, decided here; node 05 inherits it",
+        "order": (
+            "numeric by design name, with designs carrying workflow-037's steric_clash "
+            "flag sunk below the rest; decided here, node 05 inherits it"
+        ),
         "designed_chain_sources": inventory.get("designed_chain_sources"),
         "designed_chain_convention": (metrics or {}).get("designed_chain_convention"),
         "n_target_numbering_gaps": inventory.get("n_target_numbering_gaps"),
@@ -1072,6 +1120,38 @@ def main():
             "anything, and given §4 this is the most likely cause of bad Phase 2 figures. "
             "This number never gates: 029's wrong diagnosis came from not having it, and "
             "the fix was to report it rather than to filter on it (2359ffa4).",
+            flush=True,
+        )
+    clashing = [r for r in rows if r.get("gen_steric_clash")]
+    if clashing:
+        named = ", ".join(
+            "{0} ({1} A)".format(r["design"], r["gen_min_interchain_ca_a"])
+            for r in clashing
+        )
+        print(
+            f"WARNING: {len(clashing)} design(s) carry workflow-037's steric_clash flag "
+            f"and have been SUNK to the bottom of the order: {named}. Two alpha carbons "
+            "on different chains closer than a covalent CA-CA bond is backbone passing "
+            "through backbone, not a tight interface. sc_rmsd_A cannot see it -- the "
+            "monomer prediction never sees the target -- so a clashing design can pass "
+            "both gating thresholds, and one measured 0.2832 A at 96.97 plddt_binder. "
+            "These rows are sunk, not failed: `passes` is what the thresholds decided and "
+            "is not overwritten here.",
+            flush=True,
+        )
+    unmeasured = [r for r in rows
+                  if r.get("gen_steric_clash") is False
+                  and r.get("gen_min_interchain_ca_a") is None]
+    if unmeasured:
+        print(
+            "WARNING: {0} design(s) report steric_clash=false with NO inter-chain "
+            "distance behind it: {1}. 037 returns false when the distance could not be "
+            "measured at all, so here 'no clash' means 'nothing was measured' -- the "
+            "correct answer for a single-chain design, and a finding for anything else. "
+            "The distance is in gen_min_interchain_ca_a precisely so the two cases can be "
+            "told apart.".format(
+                len(unmeasured), ", ".join(r["design"] for r in unmeasured)
+            ),
             flush=True,
         )
     sources = inventory.get("designed_chain_sources") or []

@@ -1,6 +1,6 @@
 {
   "_comment": [
-    "Acceptance criteria for workflow-040. All six nodes exist and all 56 cases run.",
+    "Acceptance criteria for workflow-040. All six nodes exist and all 57 cases run.",
     "Read tests/README.md first -- it holds the merge gate and the two-tier split.",
     "",
     "Schema follows workflow-037/tests/fixtures.json so one harness shape serves both.",
@@ -956,6 +956,31 @@
       "why": "Finding #51. Lexicographic sort puts design_10 and design_11 between design_1 and design_2. Node 04 sorts, node 05 inherits, so there is one source of order -- the alternative is two nodes deciding the same thing and eventually disagreeing about the same design.",
       "pins": "#51, 179003b9",
       "expect": [
+        {
+          "check": "design_rows_in_numeric_order",
+          "finding": "#51"
+        }
+      ]
+    },
+    {
+      "id": "clash-sunk-at-12",
+      "harness": "shape=clash n=12 len=30 stage=full",
+      "measured": "make_designs.py gives the shape to design_0 only, so design_0's target sits 1.0 A from its backbone and the other eleven sit at 6.0 A. Verified by measuring the written CIFs directly: 1.0 against 6.0, and 3.8 is the covalent Ca-Ca bond length 037 compares against. design_0 is FIRST in numeric order, so the sink has the full length of the table to travel. With prediction=identity its sc_rmsd_A is 0.0 and the synthetic plddt_binder is 90.0, so it clears both gating thresholds while its chains pass through the target -- which is the synthetic twin of design_4 of the real batch, measured at 0.2832 A and 96.97.",
+      "tier": "ci",
+      "phase": 1,
+      "prediction": "identity",
+      "n_designs": 12,
+      "why": "sc_rmsd_A is blind to a clash by construction: the monomer prediction never sees the target, so a design occupying the same space as its target can recover its own backbone perfectly and pass. The real batch produced exactly that. 037 already measures the collision, so 040 reads the verdict and the distance rather than recomputing either, sinks the row, and leaves `passes` alone -- design_metrics.json is an optional input, so a gate built on it would admit everything whenever the file is absent (§8.13).",
+      "pins": "§8.13, e8326b55, real-batch-24design-5o45.md",
+      "expect": [
+        {
+          "check": "clash_sunk_in_order",
+          "finding": "§8.13"
+        },
+        {
+          "check": "clash_distance_carried",
+          "finding": "§8.1"
+        },
         {
           "check": "design_rows_in_numeric_order",
           "finding": "#51"

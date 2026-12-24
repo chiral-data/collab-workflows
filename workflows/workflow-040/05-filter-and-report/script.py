@@ -16,6 +16,13 @@ disagreeing about the same design (179003b9). `passes` is read, never recomputed
 (e8326b55). But say what the order means, and until the Phase 3 controls have run, present
 any uncalibrated metric as a value with a provisional band rather than as a gate (§7).
 
+That order is numeric by design name with one exception, and node 04 applies it: designs
+carrying 037's steric_clash flag sink below the rest. They are sunk, not failed -- their
+`passes` is still whatever the thresholds decided, which for a clashing design can be
+true, because sc_rmsd_A cannot see a clash. Both the flag and the distance behind it are
+columns here, since the one artifact that leaves the run directory is the one that has to
+carry the evidence (179003b9).
+
 Every gating metric is a column
 -------------------------------
 Not a log line, not an embedded JSON field. Workflow-037 measured CA-CA spacing and
@@ -164,6 +171,7 @@ COLUMNS = [
     ("gen_overextended", "037 overextended"),
     ("gen_chain_breaks", "037 chain breaks"),
     ("gen_steric_clash", "037 clash"),
+    ("gen_min_interchain_ca_a", "037 min inter-chain Ca (A)"),
     ("failed_thresholds", "Failed on"),
     ("reason", "Reason"),
 ]
@@ -208,6 +216,22 @@ CLAIMS = [
      "well the TARGET modelled -- a target at ~42 pLDDT moved the floor from 7.6 to 15.4 A "
      "and put 10.0 out of reach for a whole batch (8e4772a7). Read the pLDDT target column "
      "beside it, always."),
+    ("gen_steric_clash", None,
+     "workflow-037's verdict, read not recomputed; sinks the row, does not fail it",
+     "Set when the closest Ca-Ca across chains is under a covalent Ca-Ca bond length, "
+     "which is backbone passing through backbone rather than a tight interface. A flagged "
+     "design is SUNK to the bottom of the order by node 04 and keeps whatever `passes` "
+     "its thresholds gave it, because design_metrics.json is an optional input and a gate "
+     "built on an absent file admits everything. Read it against sc_rmsd_A, which is blind "
+     "to a clash by construction: the monomer prediction never sees the target, and a "
+     "measured design scored 0.2832 A at 96.97 plddt_binder with its chains through it."),
+    ("gen_min_interchain_ca_a", None,
+     "workflow-037's measurement, the evidence for the column above",
+     "The distance the clash verdict rests on, carried so this report shows how close the "
+     "call was instead of only its answer. BLANK DOES NOT MEAN CLEAN: 037 reports no "
+     "clash when the distance could not be measured at all, so an empty cell here beside "
+     "'no' means nothing was measured -- right for a single-chain design, a finding for "
+     "anything else."),
 ]
 
 

@@ -1,5 +1,5 @@
 name = "Filter and Report"
-description = "Rank the scored designs, export the ones that pass, and render a report that carries the numbers the ranking rests on"
+description = "Rank the scored designs, export the ones that pass, and render a report that carries the numbers the ranking rests on. Node 04 decided the order and the thresholds; this node renders them and recomputes nothing. Among the columns are workflow-037's steric_clash verdict and the inter-chain Ca distance behind it, so a reader sees how close the call was rather than only its answer"
 inputs = [
   "design_scores.json",
 ]

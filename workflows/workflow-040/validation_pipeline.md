@@ -469,7 +469,9 @@ with blank metrics and a stated reason.
 
 Ordering: node 04 sorts, node 05 inherits, so there is one source of order
 (`179003b9`, `e8326b55`). Sort **numerically**, not lexicographically, or `design_10`
-lands between `design_1` and `design_2` (finding #51).
+lands between `design_1` and `design_2` (finding #51). Designs carrying workflow-037's
+`steric_clash` flag sink below the rest, numeric order kept within each group — see the
+subsection at the end of §7 for why that is a sink and not a gate.
 
 The report says what its order means. 040 is allowed to rank — that is the point of it —
 but only on a calibrated metric, and until §12's Phase 3 runs, `pae_interaction` is
@@ -605,6 +607,45 @@ What did separate, on every labelled point available, is `iptm` and `pae_interac
 they classify `C13` and `C14` correctly, and on the batch neither interface threshold
 admits either clashing design. That is where §12's Phase 3 should aim — and it is blocked
 on labels rather than on compute, because `C13` is the suite's only positive.
+
+### What 040 does with 037's clash flag, and why it is a sink and not a gate
+
+037 already measures the collision the gating pair is blind to. Its node 04 records
+`min_interchain_ca_distance_A` and sets `steric_clash` when the closest inter-chain
+Cα–Cα falls below a covalent Cα–Cα bond length, which is backbone passing through
+backbone rather than a tight interface. 040 **reads both** — the verdict and the distance
+— and recomputes neither, so the 3.8 Å threshold is stated in exactly one place in the
+repo (`CLAUDE.md`).
+
+Node 04 sinks a flagged design to the bottom of the order and leaves `passes` alone. Three
+reasons, in order of force:
+
+1. **It cannot gate honestly.** `design_metrics.json` is an *optional* input: node 01
+   warns and carries on without it, which is the stated-fallback path and not an error.
+   A threshold built on an absent file admits everything and can never be shown refusing,
+   which is §8.13 exactly. Sinking is the strongest claim that stays true when the input
+   is missing.
+2. **The evidence for it is n=2.** Two designs in one 24-design batch. There is no
+   measured false-positive rate, and a design dropped before the predictor leaves no
+   metrics against which the drop could be checked — the same §8.17 trap Phase 3 is in.
+3. **Gating it would hide the finding.** `design_4` is this workflow's sharpest measured
+   result: the gate ranks it near the top at 0.2832 Å and 96.97 pLDDT and its chains pass
+   through the target. A pre-predictor skip would remove it from every future batch while
+   leaving the dominance result untouched — suppressing the symptom that proves the
+   diagnosis.
+
+Carrying the distance is not decoration. 037 computes the verdict as `min_distance is not
+None and min_distance < 3.8`, so a design whose inter-chain distance could **not be
+measured at all** — a monomer, a target chain that did not resolve — comes back `false`,
+reading exactly like a design measured and clean. The distance beside it is what separates
+the two, and node 04 warns separately when a `false` has no number behind it. The boolean
+alone is also unauditable: a reader cannot tell a design that missed by 0.01 Å from one
+that missed by 3.
+
+Enforced by `clash-sunk-at-12`, which puts the clash on `design_0` — first in numeric
+order, so the sink has the whole table to travel — and refuses to pass unless the flagged
+design still clears both gating thresholds, since `passes` staying true is the whole
+difference between sinking and failing.
 
 ## 8. Defect classes from 037 and 029 that 040 must not repeat
 
@@ -1121,7 +1162,7 @@ carelessness.
 ## 9. Test plan
 
 **The suite itself is specified in `tests/README.md` and `tests/fixtures.json`, and it is
-the merge gate.** 68 experiments across two tiers — a CI tier with no GPU, and a GPU tier
+the merge gate.** 69 experiments across two tiers — a CI tier with no GPU, and a GPU tier
 run by hand with its numbers recorded in the PR. This section is the summary; those files
 are authoritative, and a disagreement between them is a bug in this one.
 

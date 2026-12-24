@@ -1,9 +1,11 @@
 # workflow-040 — Binder Design Validation
 
-**All six nodes are implemented. Gate A is met in `colabfold:2026_10_08` on all 56 cases,
-and Gate B Phase 1 and Phase 2 are met on the GPU. Interface scoring is off by default and
-its thresholds are uncalibrated: `iptm` and `pae_interaction` are reported and do not
-gate.** The [Status](#status) table below is the detailed version.
+**All six nodes are implemented. Gate B Phase 1 and Phase 2 are met on the GPU. Gate A was
+met in `colabfold:2026_10_08` on all 56 cases at commit `87254b2b`, and the suite now has
+57 — `clash-sunk-at-12` was added after that run, so Gate A is PENDING a re-measurement in
+the image, not met on the current suite. Interface scoring is off by default and its
+thresholds are uncalibrated: `iptm` and `pae_interaction` are reported and do not gate.**
+The [Status](#status) table below is the detailed version.
 
 Every claim on this page is kept in the same commit as the behaviour it describes — a
 README that describes behaviour the code does not have is a bug in this repo, not a
@@ -36,7 +38,12 @@ files plus `design_metrics.json`.
   bind nothing — measured, not hypothetical: on a real 24-design batch, `design_4` scored
   **0.2832 Å and 96.97 pLDDT** while 037 flagged its chains as passing through the target.
   The default gate ships it, and cannot do otherwise, because the monomer prediction never
-  sees the target. Interface scoring is built, off by default, and **uncalibrated**:
+  sees the target. Since `clash-sunk-at-12`, a design carrying 037's flag is **sunk to the
+  bottom of the report and its measured inter-chain distance is rendered beside it** — but
+  it is sunk, not failed: `passes` is still whatever the thresholds decided, and for a
+  clashing design that can be `true`. The flag does not gate because
+  `design_metrics.json` is an optional input, and a threshold built on an absent file
+  admits everything (§8.13). Interface scoring is built, off by default, and **uncalibrated**:
   `iptm` and `pae_interaction` are reported and do not gate. They have been run against
   one labelled pair (`C13`/`C14`) and they classified both correctly, which is direction
   and not calibration. Turning `score_interface` on buys you a number to look at, not a
@@ -64,7 +71,7 @@ files plus `design_metrics.json`.
 | `01-ingest-designs` | no | `*_generated.cif`, `design_metrics.json` | `design_inventory.json`, `design_metrics.json` (passed through) |
 | `02-build-prediction-inputs` | no | `design_inventory.json` | `mono_<design>.fasta` (one record each), `prediction_inputs.json` |
 | `03-predict` | **yes** | `mono_*.fasta`, `prediction_inputs.json` | `<design>_scores_rank_*.json`, `<design>_*rank_*.pdb`, `prediction_manifest.json` |
-| `04-score` | no | inventory, predictions, manifests | `design_scores.json`, `design_scores.csv` — one row per design, failures included |
+| `04-score` | no | inventory, predictions, manifests | `design_scores.json`, `design_scores.csv` — one row per design, failures included, clashing designs sunk to the bottom |
 | `05-filter-and-report` | no | `design_scores.json` | `passing_sequences.fasta`, `validation_metrics.csv`, `report.html` (static; needs no JavaScript to be complete) |
 
 ```
@@ -188,12 +195,12 @@ the hints, which carry the reasoning.
 | `01b-align-target` | **implemented** — Phase 2. Aligns the target once per run; the only node permitted egress. The designed sequences **are** inputs to it (they ride in `design_inventory.json`) and are kept out of the outgoing payload by `assert_no_designed_sequence()` immediately before the POST — a check that is shown refusing, not an absence |
 | `02-build-prediction-inputs` | **implemented**, both paths: `mono_<d>.fasta` always, plus `cplx_<d>.fasta` and `pairedmsa_<d>.a3m` when `score_interface` is on |
 | `03-predict` | **implemented**, both paths, with `--dry-run` for CI. The complex path has its own `msa_mode` and **refuses `single_sequence`**, which silently discards a precomputed alignment |
-| `04-score` | **implemented**, both paths. Self-consistency from the monomer, `iptm` / `pae_interaction` / `plddt_target` / `plddt_binder_in_complex` from the complex. Interface metrics are **reported and do not gate by default** |
-| `05-filter-and-report` | **implemented**; report is static HTML, no structure viewer. Says per row whether the interface was scored and whether it gated |
+| `04-score` | **implemented**, both paths. Self-consistency from the monomer, `iptm` / `pae_interaction` / `plddt_target` / `plddt_binder_in_complex` from the complex. Interface metrics are **reported and do not gate by default**. Decides the order: numeric by design name, with designs carrying 037's `steric_clash` flag sunk below the rest, and warns naming each one and its measured distance |
+| `05-filter-and-report` | **implemented**; report is static HTML, no structure viewer. Says per row whether the interface was scored and whether it gated, and renders both `037 clash` and the `037 min inter-chain Ca (A)` behind it — a blank distance beside "no" means 037 could not measure it, not that the design is clean |
 | Test generator | `workflow-037/tests/make_designs.py` extended in place: six new shapes and `--manifest`; `tests/make_predictions.py` written |
 | Test harness | **built** — `run_fixtures.sh` stages and runs, `check_fixtures.py` judges and falsifies; `run_controls.sh`, `report_controls.py` and `falsify_controls.sh` do the same for the GPU tier |
-| Tier 1 suite | **56 pass, 0 FAIL, 0 gap** of 56 CI cases on the host; 59/59 checks implemented, invoked and falsifiable, 57 falsified by a corruption and 0 vacuous. Every case reaches the thing it is about |
-| **Gate A** | **met in `colabfold:2026_10_08` on the full 56-case suite, complex path, egress guard and the one-query check included** — 55 pass, 0 FAIL, 1 gap of 56, 59/59 checks, 57 falsified, 2 not in the tree, 0 vacuous. Measured **2026-12-23 on this branch's tree**, and identically on 2026-12-14 on the pre-rebase tree — re-measured because the rebase brought in a change to `run_fixtures.py` itself, and a verdict does not carry across a change to the harness that produced it. All five complex-path cases pass in the image, where they had been gaps in every run before. The one gap is by design: the container-pid claim the image refuses to pass rather than pass for the wrong reason (§8.4). Evidence at `~/wf040-evidence/tier1-image-56case-rebased/`, tree md5s recorded beside the verdict, all 64 tracked files compared against the committed tree with zero differing — see [tests/README.md](tests/README.md) |
+| Tier 1 suite | **57 pass, 0 FAIL, 0 gap** of 57 CI cases on the host; 61/61 checks implemented, invoked and falsifiable, 59 falsified by a corruption, 3 not in the tree and accounted for, 0 vacuous. Every case reaches the thing it is about. Measured 2026-12-24 |
+| **Gate A** | **PENDING a re-measurement in the image.** It was met on the 56-case suite at commit `87254b2b` — 55 pass, 0 FAIL, 1 gap of 56, 59/59 checks, 57 falsified, 2 not in the tree, 0 vacuous, measured **2026-12-23 on this branch's tree** and identically on 2026-12-14 on the pre-rebase tree. The suite now has **57** cases and **61** checks: `clash-sunk-at-12` and its two checks were added afterwards and have never run in the image. By the same rule that forced the 2026-12-23 re-measurement — a verdict does not carry across a change to what produced it — that earlier verdict does not cover the current suite, so it is quoted here as history and not as the gate. The one gap was by design: the container-pid claim the image refuses to pass rather than pass for the wrong reason (§8.4). Evidence for the 56-case run at `john@100.112.149.103:~/wf040-evidence/tier1-image-56case-rebased/`, tree md5s beside the verdict, all 64 tracked files compared against the committed tree with zero differing — see [tests/README.md](tests/README.md) |
 | Tier 2 controls, Phase 1 | **Gate B met**, measured twice on the GPU with `--network none`. The `C12` designed positive passes at 0.93 Å / 95.05; scrambled and poly-alanine fail; `sc_rmsd_A` separates them by 17.9 Å. Judge falsified 6/6. Found that the native positive controls were the wrong controls and that `plddt_binder` cannot gate alone — [tests/reference/tier2-phase1-controls.md](tests/reference/tier2-phase1-controls.md) |
 | Tier 2 controls, `C6` | **met** — a real `colabfold_batch` holding 2357 MiB killed at a 35 s budget, nothing surviving in a container that outlived the node, device back to 1 MiB. Found a node 03 defect: the predictor's stdout is block-buffered, so a kill lost it and the timeout reason was empty |
 | Tier 2 controls, Phase 2 | **Gate B Phase 2 met on `C13`/`C14`, run 3, 2026-11-25.** `iptm` separates **0.8400 against 0.2700, margin +0.5700**; `pae_interaction` 9.8550 against 23.4140 as a diagnostic. First Phase 2 control with both chains above 70 — `plddt_target` 90.30, `plddt_binder_in_complex` **88.92** — because `C13` is `7XYQ`'s `DBL1_03`, a deposited de novo binder. Two limits the judge prints itself: `C14` is an *easy* negative with its binder floored at 32.35, and the gate shows direction and dynamic range, **not calibration**. Runs 1–2 on `C8`/`C9` remain `NOT INTERPRETABLE` and correctly so. **Correction, 2026-12-14:** every complex invocation in all three runs also ran a stray second query that ColabFold skipped while still exiting 0, so node 03 reported a two-query invocation as a one-query success; the control numbers are unaffected and the record is corrected — `C10`/`C11` **met**; `C5` outstanding — [tests/reference/tier2-phase2-controls.md](tests/reference/tier2-phase2-controls.md) |

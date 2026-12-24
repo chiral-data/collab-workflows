@@ -23,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- workflow-040: Binder Design Validation — **Gate A is met in the image on all 56 cases;
-  Gate B Phase 1 and Phase 2 are met on the GPU** (6 nodes: 01-ingest-designs,
+- workflow-040: Binder Design Validation — **Gate A is met on the host on all 57 cases and
+  is pending re-measurement in the image; Gate B Phase 1 and Phase 2 are met on the GPU** (6 nodes: 01-ingest-designs,
   01b-align-target, 02-build-prediction-inputs, 03-predict, 04-score,
   05-filter-and-report). Depends on workflow-037: it reads 037's `*_generated.cif` and
   `design_metrics.json`, and extends `workflow-037/tests/make_designs.py` in place. Four
@@ -49,6 +49,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     target beats a deposited binder on both of them at once — so Phase 3's target moves to
     the interface pair and its blocker is labels rather than GPU time.
     `workflow-040/tests/reference/real-batch-24design-5o45.md`.
+  - What the gating pair is blind to, 037 already measures. Node 04 now reads both
+    `steric_clash` and the `min_interchain_ca_distance_A` behind it, **sinks** a flagged
+    design to the bottom of the order, warns naming it and its distance, and renders the
+    distance as its own report column. It sinks rather than gates: `design_metrics.json`
+    is an optional input, so a threshold built on it would admit everything whenever the
+    file is absent (§8.13), and `passes` stays whatever the thresholds decided — which
+    for a clashing design can be true, because the monomer prediction never sees the
+    target. Carrying the distance is also what separates "measured and clean" from "could
+    not be measured": 037 reports no clash in both cases. Enforced by `clash-sunk-at-12`.
   - `01b-align-target` is the only node permitted egress, declared as
     `[[external_services]]` per AI_WORKFLOW_GUIDE.md §1.6. The designed sequences ARE
     inputs to it, carried in `design_inventory.json`; what keeps them out of the outgoing

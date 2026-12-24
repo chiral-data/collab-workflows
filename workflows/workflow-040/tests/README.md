@@ -1,7 +1,7 @@
 # workflow-040 test suite — plan and merge gate
 
-Status: **running.** 56 cases, Gate A met in the image, Gate B Phases 1 and 2 met on the
-GPU; Phase 3 is not started and §12 of `validation_pipeline.md` records why its original
+Status: **running.** 57 cases, Gate A met on the host and pending re-measurement in the
+image, Gate B Phases 1 and 2 met on the GPU; Phase 3 is not started and §12 of `validation_pipeline.md` records why its original
 definition no longer holds. This file opened as a plan and kept its shape as the suite was
 built, so trust each case's own status column over any summary sentence.
 
@@ -523,6 +523,7 @@ This is the core. Every case has an answer known before the node runs.
 | `metrics-are-columns` | every gating metric is a rendered column, read from the report's `DATA` payload and never from its prose | §8.4, `179003b9` |
 | `source-shown-in-report` | `designed_chain_source` reaches the reader | §8.2 |
 | `numeric-ordering-at-12` | `design_10` does not sit between `design_1` and `design_2` | #51 |
+| `clash-sunk-at-12` | a design 037 flagged as clashing is **sunk to the bottom and not failed**, and the inter-chain distance behind the flag reaches the row and the report. `design_0` carries the clash, so numeric order puts it **first** and the sink has the whole table to travel; with `prediction=identity` it scores 0.0 A at 90.0 pLDDT and so passes both gating thresholds while its chains pass through the target — the synthetic twin of `design_4` at 0.2832 A / 96.97. The check refuses to pass if nothing is flagged, if the flagged design was last anyway, or if it does not still pass | §8.13, §8.1, `e8326b55` |
 | `offline-report-keeps-provenance` | with the CDN unreachable, the provenance and biosafety block still renders | `cb418341` |
 | `biosafety-tag-travels` | `passing_sequences.fasta` records carry the tag, with no `:` in it and no `;` banner | `7709809b` |
 | `threshold-recorded-beside-value` | a reader can re-filter without re-running | §7 |
@@ -607,7 +608,7 @@ thresholds, so a mislabelled control miscalibrates the whole workflow.
 
 ## Scope
 
-68 experiments, 59 distinct checks, all implemented, all invoked, none vacuous. Counted
+69 experiments, 61 distinct checks, all implemented, all invoked, none vacuous. Counted
 from `fixtures.json` rather than carried forward: the `rejections` row below had been
 stale at 11 since a case was added without this table being touched, which is the same
 defect class as every other stale sentence here.
@@ -639,16 +640,24 @@ print({k: len(v) for k, v in d.items() if isinstance(v, list)})'
 
 ### Where it stands
 
-All 56 CI cases run, on both paths. Measured on the host interpreter on 2026-12-14,
-after `one-query-per-input-dir` landed:
+All 57 CI cases run, on both paths. Measured on the host interpreter on 2026-12-24,
+after `clash-sunk-at-12` landed:
 
 | | |
 |---|---|
-| cases | **56 pass, 0 FAIL, 0 gap** of 56 |
-| checks | 59 named, 59 implemented, 59 invoked |
-| falsification | 57 broken by a corruption, 3 not in the tree and accounted for, **0 vacuous** |
+| cases | **57 pass, 0 FAIL, 0 gap** of 57 |
+| checks | 61 named, 61 implemented, 61 invoked |
+| falsification | 59 broken by a corruption, 3 not in the tree and accounted for, **0 vacuous** |
 | Gate A on the host | **met** |
-| Gate A **in the image** | **met on the full 56-case suite, complex path, egress guard and the one-query check included** — 55 pass, 0 FAIL, 1 gap of 56, 59/59 checks, 57 falsified, 2 not in the tree, 0 vacuous. Measured **2026-12-23 on this branch's rebased tree** (commit `fd1269a0`), and identically on 2026-12-14 on the pre-rebase tree. Re-measured rather than carried over, because the rebase brought in a change to `run_fixtures.py` — the harness itself — and §8.16's lesson is that the harness is the first thing to suspect, not the last. Evidence at `~/wf040-evidence/tier1-image-56case-rebased/`, with the tree's md5s recorded beside the verdict: all **64 tracked files** compared against the committed tree, **zero differing**. The one gap is `sigterm_ignoring_child_killed`, by design. Note the run must be driven **from the host**, so the harness launches each node *into* the image; run inside the container it cannot see `docker` and correctly reports itself a dry run |
+
+One caveat on reading a host run: `sigterm_ignoring_child_killed` is the one check whose
+claim is sampled live rather than read from a file — whether `/proc/<pid>` still exists
+once node 03 has returned. It **failed once** on 2026-12-24 in a full run made while other
+work was loading the same machine, and passed both alone and in a full run with the box
+otherwise idle. Nothing in that run touched node 03. Treat a lone failure of that check
+under load as a scheduling artefact and re-run it idle before believing it; every other
+check in the suite reads an artifact and is not timing-dependent.
+| Gate A **in the image** | **PENDING.** It was met on the 56-case suite — 55 pass, 0 FAIL, 1 gap of 56, 59/59 checks, 57 falsified, 2 not in the tree, 0 vacuous — measured **2026-12-23 on this branch's rebased tree** (commit `fd1269a0`) and identically on 2026-12-14 on the pre-rebase tree, with evidence at `john@100.112.149.103:~/wf040-evidence/tier1-image-56case-rebased/` and all **64 tracked files** compared against the committed tree, **zero differing**. That verdict does **not** cover the current suite: `clash-sunk-at-12` and its two checks were added afterwards, making 57 cases and 61 checks, and have never run in the image. The rule is the one that forced the 2026-12-23 re-measurement in the first place — a verdict does not carry across a change to what produced it — so it is recorded here as history, not as the gate. The one gap was `sigterm_ignoring_child_killed`, by design. Note the run must be driven **from the host**, so the harness launches each node *into* the image; run inside the container it cannot see `docker` and correctly reports itself a dry run |
 | Gate B Phase 1 | **met**, measured twice on the GPU, offline; `C6` met separately |
 | Gate B Phase 1, falsified | 6 mutations, 6 refused — and that pass found 2 defects in the judge |
 | Gate B Phase 2 | **met**, on `C13`/`C14`, run 3. `iptm` **0.8400 against 0.2700, margin +0.5700** (gating); `pae_interaction` 9.8550 against 23.4140. First Phase 2 control with **both chains above 70**: `plddt_target` 90.30, `plddt_binder_in_complex` **88.92**, which is the measurement this repo had never made, that a designed sequence folds unaided in a complex. Two limits printed by the judge itself: `C14` is an **easy** negative, its binder floored at 32.35, so part of the margin is a badly modelled chimera; and the gate shows direction and dynamic range, **not calibration**. Evidence `~/wf040-evidence/tier2-phase2-c13-met/` |

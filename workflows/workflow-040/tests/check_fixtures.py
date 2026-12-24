@@ -1454,6 +1454,18 @@ def c_design_not_passing(c, spec):
 # node 05
 # ===========================================================================
 
+def _sunk_order(scores, names):
+    """The order node 04 declares: numeric by design name, clashing designs below.
+
+    Both ordering checks read it from here. Two checks each spelling out the rule is how
+    the two specifications of one rule start disagreeing, and the one nothing executes
+    loses in silence (§8.18).
+    """
+    flagged = {r["design"]: bool(r.get("gen_steric_clash"))
+               for r in (scores or {}).get("designs") or []}
+    return sorted(names, key=lambda n: (flagged.get(n, False), natural_key(n)))
+
+
 def _row_order(html):
     """Design names in the order the static table lists them."""
     body = re.search(r"<table id=\"metrics\".*?</table>", html or "", re.S)
@@ -1565,11 +1577,12 @@ def c_design_rows_in_numeric_order(c, spec):
         return FAIL, "node 05 wrote no report.html or no validation_metrics.csv"
     order = _row_order(html)
     csv_order = [l.split(",")[1] for l in csv.splitlines()[1:] if "," in l]
-    natural = sorted(order, key=natural_key)
+    natural = _sunk_order(c.scores(), order)
     lexical = sorted(order)
-    detail = (f"the static table lists {order}; numeric order is {natural}; lexical order "
-              f"would be {lexical}; validation_metrics.csv lists {csv_order}; node 04 "
-              f"declares its order as {(c.scores() or {}).get('order')!r}")
+    detail = (f"the static table lists {order}; the order node 04 declares works out as "
+              f"{natural}; lexical order would be {lexical}; validation_metrics.csv lists "
+              f"{csv_order}; node 04 declares its order as "
+              f"{(c.scores() or {}).get('order')!r}")
     if len(order) < 11:
         return FAIL, ("fewer than 11 designs, so design_10 never exists and lexical and "
                       "numeric order cannot differ. " + detail)
@@ -1579,6 +1592,93 @@ def c_design_rows_in_numeric_order(c, spec):
         return FAIL, detail
     if csv_order != natural:
         return FAIL, "the CSV is in a different order from the report. " + detail
+    return PASS, detail
+
+
+def c_clash_sunk_in_order(c, spec):
+    """A clashing design is listed last, and keeps the verdict its thresholds gave it."""
+    scores = c.scores()
+    html = c.static_html()
+    csv = c.metrics_csv()
+    if not scores or html is None or csv is None:
+        return FAIL, (f"nothing to read: scores={bool(scores)} report={html is not None} "
+                      f"csv={csv is not None}; rc(n4)={c.rc('n4')} rc(n5)={c.rc('n5')}")
+    rows = {r["design"]: r for r in scores["designs"]}
+    flagged = [d for d in sorted(rows, key=natural_key)
+               if rows[d].get("gen_steric_clash")]
+    order = _row_order(html)
+    csv_order = [l.split(",")[1] for l in csv.splitlines()[1:] if "," in l]
+    numeric = sorted(order, key=natural_key)
+    expected = _sunk_order(scores, order)
+    still_passing = [d for d in flagged if rows[d].get("passes")]
+    detail = (
+        f"037 flagged {flagged} as clashing, at "
+        f"{[rows[d].get('gen_min_interchain_ca_a') for d in flagged]} A; the static table "
+        f"lists {order}; the CSV lists {csv_order}; numeric-by-name alone would be "
+        f"{numeric}; node 04 declares {scores.get('order')!r}; of the flagged designs "
+        f"{still_passing} still pass both gating thresholds"
+    )
+    if not flagged:
+        return FAIL, ("no design carries 037's steric_clash flag, so nothing here can be "
+                      "sunk and a node that sank nothing would pass. " + detail)
+    if numeric == expected:
+        return FAIL, ("the flagged design is already last in numeric order, so sinking it "
+                      "moves nothing and this proves nothing. " + detail)
+    if order != expected:
+        return FAIL, ("the report does not sink the clashing design below the rest. "
+                      + detail)
+    if csv_order != expected:
+        return FAIL, "the CSV is ordered differently from the report. " + detail
+    if not still_passing:
+        return FAIL, ("the clashing design fails the thresholds here, so this case cannot "
+                      "show that sinking a row is not the same as failing it -- which is "
+                      "the whole claim, since sc_rmsd_A is blind to a clash. " + detail)
+    return PASS, detail
+
+
+def c_clash_distance_carried(c, spec):
+    """037's measured inter-chain distance reaches node 04's row and the report."""
+    scores = c.scores()
+    truth = c.json("m", "outputs", "design_metrics.json")
+    html = c.static_html()
+    if not scores or not truth or html is None:
+        return FAIL, (f"nothing to compare: scores={bool(scores)} "
+                      f"037_metrics={bool(truth)} report={html is not None}")
+    want = {}
+    for row in truth.get("designs") or []:
+        found = re.match(r"(design_\d+)", row.get("design") or "")
+        if found:
+            want[found.group(1)] = row.get("min_interchain_ca_distance_A")
+    rows = {r["design"]: r for r in scores["designs"]}
+    lines, bad = [], []
+    for design in sorted(rows, key=natural_key):
+        got = rows[design].get("gen_min_interchain_ca_a")
+        expected = want.get(design)
+        lines.append(f"{design}: {got} vs {expected} measured by 037")
+        if got != expected:
+            bad.append(design)
+    rendered = [d for d, row in rows.items()
+                if row.get("gen_min_interchain_ca_a") is not None
+                and str(row["gen_min_interchain_ca_a"]) in html]
+    detail = ("node 04 carries " + "; ".join(lines)
+              + f". Values present in the static report: {sorted(rendered, key=natural_key)}. "
+              + "037's own column is min_interchain_ca_distance_A")
+    if not want:
+        return FAIL, ("037's design_metrics.json names no design this check can match, so "
+                      "there is nothing to compare against. " + detail)
+    if all(v is None for v in want.values()):
+        return FAIL, ("037 measured no distance for any design, so a node that carried "
+                      "nothing would pass. " + detail)
+    if len(set(want.values())) < 2:
+        return FAIL, ("every design has the same distance, so this cannot tell a carried "
+                      "value from a constant. " + detail)
+    if bad:
+        return FAIL, f"wrong or missing distance for {bad}. " + detail
+    if not rendered:
+        return FAIL, ("the distance is in design_scores.json and on no rendered row, "
+                      "which is the defect 179003b9 was about: the one artifact that "
+                      "leaves the run directory is the one without the evidence. "
+                      + detail)
     return PASS, detail
 
 
@@ -1998,6 +2098,22 @@ CHECKS = {
         c_design_rows_in_numeric_order,
         "12 designs, so design_10 exists and lexical order differs from numeric; the "
         "check refuses to pass when the two coincide, because then it proves nothing.",
+    ),
+    "clash_sunk_in_order": (
+        c_clash_sunk_in_order,
+        "the case puts the clashing design at design_0, which numeric order places FIRST, "
+        "so the sink has the longest distance there is to travel. The check refuses to "
+        "pass when no design is flagged, when the flagged one was last anyway, and when "
+        "it does not still pass the thresholds -- that last one because `passes` staying "
+        "true is what distinguishes sinking from failing. lexical-order breaks the order "
+        "half; scramble-merge moves the flag onto a design the report does not list last.",
+    ),
+    "clash_distance_carried": (
+        c_clash_distance_carried,
+        "compares every row against workflow-037's own design_metrics.json, and refuses "
+        "to pass unless at least two designs measured differently -- otherwise a node "
+        "that wrote a constant would pass. scramble-merge rotates the distance onto the "
+        "next design and breaks it.",
     ),
     "report_renders_provenance_offline": (
         c_report_renders_provenance_offline,
