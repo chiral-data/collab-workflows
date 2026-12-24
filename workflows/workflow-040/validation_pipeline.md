@@ -1,6 +1,10 @@
 # workflow-040: closing the validation loop — design spec
 
-Status: proposal. Nothing here is built.
+Status: **built.** Phases 1 and 2 are implemented and their gates are met; Phase 3
+(calibration) is not started, and §7 and §12 record the measured reason it cannot proceed
+as originally defined. This file began as a proposal and kept its structure as the nodes
+were written, so read a section's own status line, not this document's title, for what is
+true of that part.
 
 Context: workflow-037 generates binder candidates and stops. This specifies what has to
 exist for those candidates to be *ranked* rather than merely listed.
@@ -296,8 +300,11 @@ Align the target chain once and cache the result. One target per run, so one ali
 per run.
 
 This is the only node in the workflow permitted network egress, and it declares it in
-its `job.toml`. The designed sequences are not inputs to this node, which is the
-structural reason they cannot leak from it.
+its `job.toml`. The designed sequences **are** inputs to this node — `design_inventory.json`
+carries `binder_sequence` for every design — so there is **no structural reason they
+cannot leak from it**. What keeps them out of the payload is `assert_no_designed_sequence()`
+immediately before the POST, shown refusing by the `egress-refuses-a-designed-sequence`
+fixture. See §6's `01b` entry in §12 for the correction history.
 
 Fails when: the alignment cannot be obtained. A Phase 2 run without a target alignment
 must not silently fall back to `single_sequence` and report interface numbers — §4 is the
@@ -513,7 +520,7 @@ alongside the value so a reader can re-filter without re-running.
 
 | Metric | Default | Source | Caveat |
 |---|---|---|---|
-| `sc_rmsd_A` | < 2.0 | common self-consistency convention in the design literature | scale-dependent; a 30-mer and a 150-mer should not share a cutoff |
+| `sc_rmsd_A` | < 2.0 | common self-consistency convention in the design literature | scale-dependent; a 30-mer and a 150-mer should not share a cutoff — but length is **not** the defect, see the dominance result below |
 | `plddt_binder` | > 80 | standard AF2 confidence banding | **may reject, never admit** — measured: 115 alanines score 95.8 (§8.6) |
 | `pae_interaction` | < 10 | Bennett et al. 2023, the strongest in-silico discriminator they report | **see below** |
 | `iptm` | > 0.5 | AF2-multimer convention | weaker than `pae_interaction`; secondary |
@@ -549,6 +556,55 @@ tropomyosin at 6.35, where a straight chain is 6.3. The threshold survived; the 
 narrowed to "not compact for their length". For 040: `sc_rmsd_A` under a cutoff means the
 sequence recovers its own backbone. It does not mean the design binds, and the report must
 not imply it.
+
+### The gating pair cannot be calibrated, and that is measured
+
+Measured 2026-12-14 on a real 037 batch — 24 RFD4 designs against the vendored PD-L1
+target, both phases, written up in `tests/reference/real-batch-24design-5o45.md`. Three
+findings bear directly on the numbers in the table above.
+
+**`plddt_binder` adds nothing to `sc_rmsd_A`.** On the batch, `sc_rmsd_A ≤ 2.0` alone
+admits 20 of 24; `plddt_binder ≥ 80` alone admits 21; together they admit the same 20.
+One design is caught by RMSD and not pLDDT; the converse set is empty. This is §8.6 from a
+second direction — `C4`'s 115 alanines at 95.81 said the metric cannot admit, and the real
+batch says it does not reject either.
+
+**`sc_rmsd_A` is blind to a binder occupying the target, and this is now measured rather
+than argued.** `design_4` scores **0.2832 Å and 96.97 pLDDT** — fifth best in the batch —
+while 037 flags its chains as passing through the target at inter-chain CA-CA < 3.8 Å. The
+shipped gate ships it. It cannot do otherwise: the monomer prediction never sees the
+target, so the metric is blind to this failure by construction.
+
+**Length normalisation does not fix the `C13` false negative, and neither does any other
+cutoff.** The obvious repair for `C13` — a deposited binder rejected at 5.1410 Å / 74.40 —
+is the scale-dependence this table already names. It was fitted across `C12` (60 res), the
+24 designs (59–120) and `C13` (124). Six forms were tried and all six have a feasible
+window on the labelled controls alone; none survives the batch. Admitting `C13` while
+rejecting `design_6` (3.2719 Å at 100 res, chains through the target) requires
+`f(124)/f(100) > 1.5713`, and the largest of the six reaches 1.5376. It needs `f` growing
+faster than `N^2.07`, which is a different metric and not a length correction.
+
+The dominance argument closes it independently of functional form:
+
+```
+C13        sc_rmsd_A  5.1410   plddt_binder  74.40     deposited, crystallised, published
+design_6   sc_rmsd_A  3.2719   plddt_binder  75.71     037: inter-chain CA-CA < 3.8 A
+```
+
+`design_6` beats the real binder on **both** gating metrics simultaneously, so every gate
+monotone in the two — every threshold pair, every normalisation of either, every weighted
+combination — admits `design_6` whenever it admits `C13`. Calibration moves a boundary; it
+cannot repair an ordering.
+
+Two honest limits on that. `design_6`'s label is 037's geometry heuristic, not an
+experiment, where `C13`'s is a crystal structure; the labels are not of equal quality. And
+if `design_6` is not genuinely bad, the gate has no demonstrated true positive instead.
+Neither reading rescues the pair.
+
+What did separate, on every labelled point available, is `iptm` and `pae_interaction`:
+they classify `C13` and `C14` correctly, and on the batch neither interface threshold
+admits either clashing design. That is where §12's Phase 3 should aim — and it is blocked
+on labels rather than on compute, because `C13` is the suite's only positive.
 
 ## 8. Defect classes from 037 and 029 that 040 must not repeat
 
@@ -1035,10 +1091,37 @@ native binder (here). It is enforced now rather than remembered:
 control and returns `NOT INTERPRETABLE` instead of a separation margin when either is
 below it.
 
+**A further instance of this section's defect class — not of the chain-symmetry error
+above — found 2026-12-14, and this one was about a security property.** Node 01b's
+`job.toml` comment once claimed that the inventory being its only input was "the structural
+reason a designed sequence cannot leak from the only node that touches the network". That
+is false — `design_inventory.json` carries `binder_sequence` for every design — and the
+comment was corrected in place, deliberately rather than quietly, *because it was the
+justification for the whole egress boundary*.
+
+The correction stopped at the comment. **Four user-facing copies of the false version
+survived it**: the same file's own `description` field, two passages in this document (§6's
+`01b` entry and §12's), and the node table in `README.md`. For three weeks the manifest
+contradicted itself in one file, and every page a reader would actually reach said the
+boundary was structural when it is a runtime assertion.
+
+Two things this adds to the rules above. First, **the executable half winning in silence is
+the lucky case.** Here nothing executed either half: `assert_no_designed_sequence()` is the
+real guard and is shown refusing by a fixture, so the behaviour was always right and only
+the account of it was wrong. A reader auditing the egress boundary from the documentation
+would have concluded it needed no check, and the §8.13 question — can this guard be shown
+refusing? — is the only one that would have exposed the gap, because the answer is yes and
+a structural impossibility has nothing to show.
+
+Second, **a correction is not finished at the line that was wrong.** `grep` for the claim,
+not for the file. The comment was rewritten by someone who knew precisely why it mattered
+and still left four copies, which is why this is a rule and not an observation about
+carelessness.
+
 ## 9. Test plan
 
 **The suite itself is specified in `tests/README.md` and `tests/fixtures.json`, and it is
-the merge gate.** 58 experiments across two tiers — a CI tier with no GPU, and a GPU tier
+the merge gate.** 68 experiments across two tiers — a CI tier with no GPU, and a GPU tier
 run by hand with its numbers recorded in the PR. This section is the summary; those files
 are authoritative, and a disagreement between them is a bug in this one.
 
@@ -1426,8 +1509,12 @@ half and §11.5.
 Carry `plddt_target` from the start even though Phase 1 has no interface metric for it to
 explain. It costs nothing, and it is the number that makes a Phase 2 result interpretable.
 
-**Phase 2 — interface scoring. Built; controls run twice, verdict `NOT INTERPRETABLE`.
-Plumbed, guarded, exercised against a real alignment, and unvalidated as a score.**
+**Phase 2 — interface scoring. Built, and Gate B Phase 2 is MET** on `C13`/`C14`, run 3,
+2026-11-25: `iptm` 0.8400 against 0.2700, `pae_interaction` 9.8550 against 23.4140, with
+both chains above 70 for the first time. Runs 1 and 2, on `C8`/`C9`, returned
+`NOT INTERPRETABLE`, and that remains the correct verdict for them — the control was
+mis-specified, not the workflow. The gate shows direction and dynamic range; it does not
+show calibration, and `C14` is an easy negative by the judge's own printout.
 
 Adds `01b-align-target`, the `cplx_` path through nodes 02–05, and `iptm` +
 `pae_interaction`. Target-only MSA per §4, which is a decision, not an option left open.
@@ -1440,10 +1527,15 @@ still re-saving the a3m and writing `coverage.png`. So the complex path has its 
 
 What is built:
 
-- `01b-align-target` aligns the target once per run. It is the only node permitted egress,
-  it declares that in its `job.toml`, and **the designed sequences are not inputs to it** —
-  which is a fact about its inputs rather than a promise about its code. `PARAM_MSA_SOURCE`
-  defaults to `file`, so egress has to be asked for.
+- `01b-align-target` aligns the target once per run. It is the only node permitted egress
+  and it declares that in its `job.toml`. **The designed sequences ARE inputs to it** —
+  `design_inventory.json` carries `binder_sequence` for every design — so what keeps them
+  out of the outgoing payload is `assert_no_designed_sequence()` immediately before the
+  POST, shown refusing by a fixture: **a promise about its code, enforced, rather than a
+  fact about its inputs.** This sentence asserted the opposite until 2026-12-14; the
+  node's own `job.toml` comment had already been corrected and three user-facing copies of
+  the false version were left behind, which is §8.18 exactly. `PARAM_MSA_SOURCE` defaults
+  to `file`, so egress has to be asked for.
 - It **never falls back**. An alignment holding only its own query is `single_sequence`
   under another name and is refused by name, because §4's whole argument is that interface
   numbers measured that way are about the prediction mode rather than the design.
@@ -1465,8 +1557,9 @@ have had no equivalent control run against them at all. They are reported with t
 thresholds beside them, every row records whether they gated, and
 `PARAM_GATE_ON_INTERFACE=true` turns gating on explicitly.
 
-What is not done: controls `C7`–`C11`, and with them every claim that needs a real
-prediction. The CI cases establish the plumbing — that two inputs are written and
+What is done since this paragraph was first written: `C10` and `C11` are **met**, `C8`/`C9`
+are superseded as mis-specified, and `C13`/`C14` replaced them and met the gate. `C7` has
+not been run. The CI cases establish the plumbing — that two inputs are written and
 declared, that the multimer model is selected for the complex and only for the complex,
 that a fused target is disclosed with its boundary residues, that a tampered input is
 refused before the predictor starts, and that a monomer is refused on this path at all.
@@ -1474,11 +1567,40 @@ They establish nothing about the numbers, which is the §8.6 distinction: metric
 computable on garbage look ordinary. The README says so rather than implying a tested
 path.
 
-**Phase 3 — calibration.**
+The interface metrics have since been measured on a real batch for the first time —
+24 RFD4 designs, `tests/reference/real-batch-24design-5o45.md`. They behaved: neither
+clashing design was admitted by either threshold, and `plddt_target` held between 86.66
+and 96.57 across all 24, so the §4 failure condition did not apply. That is one batch
+without ground truth, so it is evidence the metrics are not inert, not evidence they are
+calibrated.
 
-Run §9's controls, including the three-way diagnostic. Set thresholds from measurement,
-and write what was measured into the README beside each number. Until this phase lands,
-`pae_interaction` is a provisional band and not a gate (§7).
+**Phase 3 — calibration. Not started, and its original definition has been refuted.**
+
+As first written, Phase 3 was: run §9's controls, including the three-way diagnostic, set
+thresholds from measurement, and write what was measured into the README beside each
+number. That remains the shape of the work, but **the target has to move, and the reason
+is measured rather than argued.**
+
+`sc_rmsd_A` and `plddt_binder` cannot be calibrated to separate the classes. §7's
+dominance result shows `design_6` — chains through the target — beating the deposited
+`C13` on both gating metrics at once, so every gate monotone in the pair admits the one
+whenever it admits the other. Six length normalisations were fitted and none closes the
+gap. Continuing to tune those two numbers would be fitting a boundary through a set that
+is not separable by them, and the suite would report a margin that means nothing.
+
+The calibration target is therefore `iptm` and `pae_interaction`, which classify every
+labelled point correctly and which caught, on the real batch, the clashing design the
+gating pair ships.
+
+**The blocker is labels, not compute.** `C13` is the suite's only positive and `C14` is an
+easy negative. Fitting a threshold on one of each is §8.17 — a control built on an
+unmeasured assumption tests the assumption, and it would produce a number with the
+appearance of calibration and none of the content. Phase 3's first deliverable is
+therefore a **hard negative and a second positive**, not a run of §9.
+
+Until this phase lands, `pae_interaction` is a provisional band and not a gate (§7), and
+node 04 continues to report `thresholds_are_calibrated = false` for all four numbers —
+which is now a measured statement rather than a cautious default.
 
 Phase 1 is the smallest thing that is genuinely useful, and it is the part that has been
 validated. Phase 2 is built on top of it without changing it: a Phase 1 run reads the same

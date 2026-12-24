@@ -1,6 +1,9 @@
 # workflow-040 test suite — plan and merge gate
 
-Status: plan. Nothing here runs yet, because no node exists yet.
+Status: **running.** 56 cases, Gate A met in the image, Gate B Phases 1 and 2 met on the
+GPU; Phase 3 is not started and §12 of `validation_pipeline.md` records why its original
+definition no longer holds. This file opened as a plan and kept its shape as the suite was
+built, so trust each case's own status column over any summary sentence.
 
 This document and `fixtures.json` beside it are the **acceptance criteria** for
 workflow-040. Passing them is what makes it mergeable; `validation_pipeline.md` §8 is
@@ -564,7 +567,7 @@ first). They now carry a `measured` field saying so:
 | `C4` | 1 | the `C1` backbone with a poly-alanine sequence | score badly | 49.0800 Å, **95.81** — fails on RMSD only |
 | `C1` | 1 | 4ZQK: PD-1's own sequence on its own backbone, mono path | *was* "score well"; now a `single_sequence` diagnostic | 16.5096 Å, 49.33 |
 | `C2` | 1 | 1BRS: barnase's own sequence on its own backbone, mono path, exercising its label numbering starting at 3 | *was* "score well"; now a `single_sequence` diagnostic | 11.5737 Å, 43.09 |
-| `C5` | 1 | real archived 037 designs | record the numbers — this is 040's first honest ranking | blocked: inputs not committed |
+| `C5` | 1 | real archived 037 designs | record the numbers — this is 040's first honest ranking | **measured 2026-12-14, not reproducible from the repo.** 24 real RFD4 designs against the vendored PD-L1 target, both phases: 24 in, 20 pass, 16.7% rejected. Written up in [reference/real-batch-24design-5o45.md](reference/real-batch-24design-5o45.md); evidence `~/wf040-evidence/filter-rate-24design-5o45/` and `~/wf040-evidence/phase2-24design-5o45/`. The designs are still not committed, so the suite cannot re-run it and this is not scored as met |
 | `C6` | 1 | a prediction killed at a short budget | the whole process tree dies and `nvidia-smi` shows the device freed | **met** — 2357 MiB held, killed at a 35 s budget, nothing surviving in a container that outlived the node, device back to 1 MiB |
 | `C7` | 2 | **4ZQK complex, three ways**: `single_sequence`, target-only MSA, full MSA — reading `iptm`, `pae_interaction` and **both** chains' pLDDT each time | settle §4 by measurement; the §11.1 gate | arm 1 of 3 in hand, from `C1`/`C2` |
 | `C8` | 2 | 1BRS barnase on barstar, native | good interface metrics | **run twice 2026-11-22; `NOT INTERPRETABLE`.** Real 3600-seq MSA lifted the target to 85.42, but the binder is native barnase at 38.55 and §4 gives the binder no alignment. Mis-specified: needs a **designed** binder |
@@ -619,8 +622,12 @@ defect class as every other stale sentence here.
 
 So Phase 1's gate is 40 CI cases plus 7 GPU controls, and Phase 2 adds 16 CI cases and 5
 controls. Nothing is blocked on the harness any more: the six generator shapes four
-`ingest` cases were waiting on are built, and the one case still blocked is `C5`, which
-needs real archived 037 designs that are not in this repo.
+`ingest` cases were waiting on are built, and the one case the suite still cannot run is
+`C5`, which needs real archived 037 designs that are not in this repo. `C5` has since been
+**measured by hand** on 24 real designs — see
+[reference/real-batch-24design-5o45.md](reference/real-batch-24design-5o45.md) — but a
+measurement the suite cannot repeat is not a case the suite enforces, so it is not counted
+as met.
 
 Read these off `fixtures.json` rather than trusting the table — it had drifted by three
 while the suite grew, which is the ordinary fate of a count kept by hand:
@@ -648,7 +655,7 @@ after `one-query-per-input-dir` landed:
 | Gate B Phase 2, runs 1–2 | **`NOT INTERPRETABLE`**, and correctly so. Run 2's real 3600-sequence alignment lifted `plddt_target` 38.28 → 85.42 as §4 predicted, but the **positive's binder** is floored at 38.55 (native barnase, given no alignment by §4's design), so the interface was capped. A verdict on the control, not on the scoring. Still `NOT INTERPRETABLE` under the narrowed floor, which is the regression that keeps the narrowing honest |
 | Gate B Phase 2, falsified | **10 mutations refused against the REAL run 3 tree**, plus 1 exemption granted and disclosed. Run 3 is the first Phase 2 run to pass the judge, so the falsifier no longer aborts under §8.16 and the fabricated-tree limitation is retired. New mutations cover the narrowing's boundary: the positive's target floored, and the negative's target floored. The exemption arm (`permit()`) fails both if the judge refuses the exempt case and if it accepts it without disclosing the limit. Also still 10/10 against `--synthetic` |
 | Gate B Phase 2, a defect it found | The first falsification of run 3 reported all 10 refused with reasons that were **fiction**: the new limits block printed `  - ` bullets and `reason()` quotes the first one, so every mutation was recorded as caught by the honest run's own floored negative. Refusals real, record false. Third time that seam produced a wrong record, and the first time it was a non-refusal using the reserved shape rather than a refusal avoiding it. §8.18 |
-| Gate B Phase 3 | not met, calibration not started, but **it now has its first datum and it came out of Phase 2**. `C13` is a crystallised, deposited, published binder and 040's two **gating** thresholds reject it (`sc_rmsd_A` 5.141 > 2.0; `plddt_binder` 74.4 < 80.0, so `passes: false`), while the two it refuses to gate on, `min_iptm` 0.5 and `max_pae_interaction` 10.0, classify **both** controls correctly. A measured false negative on a known-good binder, and the first real content behind node 04's `thresholds_are_calibrated = false`. One binder at 124 residues is one data point, so this says the thresholds are uncalibrated in a now-measured direction, not that 2.0 Å and 80.0 are wrong in general. `C11` **met**; `C10` **met** |
+| Gate B Phase 3 | **not met, and its original definition is refuted.** `C13` is a crystallised, deposited, published binder and 040's two **gating** thresholds reject it (`sc_rmsd_A` 5.141 > 2.0; `plddt_binder` 74.4 < 80.0, so `passes: false`), while the two it refuses to gate on, `min_iptm` 0.5 and `max_pae_interaction` 10.0, classify **both** controls correctly. The obvious repair — a length-normalised `sc_rmsd_A`, which §7 had named as the suspect — was **fitted on 2026-12-14 across `C12` (60 res), 24 real designs (59–120) and `C13` (124), and it fails.** Admitting `C13` while rejecting `design_6` (3.2719 Å at 100 res, chains through the target) needs `f(124)/f(100) > 1.5713`; the largest of six normalisations reaches 1.5376. **Dominance closes it regardless of form:** `design_6` beats `C13` on *both* gating metrics at once (3.2719 vs 5.1410 Å; 75.71 vs 74.40), so every gate monotone in the pair admits the clash whenever it admits the binder. Calibrating these two is therefore not achievable, not merely unfinished — the ordering is wrong, and a threshold only moves a boundary. The target moves to `iptm`/`pae_interaction`, which classify every labelled point correctly, and the blocker becomes **labels, not compute**: `C13` is the only positive and `C14` is an easy negative, so fitting on them is §8.17. See [reference/real-batch-24design-5o45.md](reference/real-batch-24design-5o45.md). `C11` **met**; `C10` **met** |
 
 **The five complex-path gaps are closed.** Every case in the suite now reaches the thing
 it is about, which is the first run where that has been true. The five are listed under
@@ -875,17 +882,25 @@ omission.
 
 **Needs inputs that are not in the repo:**
 
-- **`C5` has no inputs.** 037's archived GPU designs are not committed. Either commit a
-  few CIFs plus their `design_metrics.json`, or regenerate them on the GPU host. This is
-  now the most valuable missing case in the suite: `C12` establishes that the scorer works
-  on a designed sequence, and `C5` is the only thing that would say how it ranks designs
-  that were not built to be easy.
+- **`C5` has no inputs in the repo, and has been measured outside it.** 037's archived GPU
+  designs are not committed. It was the most valuable missing case in the suite — `C12`
+  establishes that the scorer works on a designed sequence, and `C5` is the only thing
+  that would say how it ranks designs that were not built to be easy — so it was run by
+  hand on 2026-12-14: 24 RFD4 designs regenerated against the vendored PD-L1 target and
+  put through both phases. The numbers, and the three findings they produced, are in
+  [reference/real-batch-24design-5o45.md](reference/real-batch-24design-5o45.md).
+
+  That does not close the case. The 24 designs are still not committed, so nothing in CI
+  or on the GPU host re-runs it and no fixture enforces its result. Closing it means
+  committing a few CIFs plus their `design_metrics.json`, or regenerating them from the
+  recorded seed (`1040`, RFD4-Proteina 0.0.3, revision `a06e2509`) and pinning the
+  expectation.
 
   The sample now committed in [../input_files/](../input_files/) does **not** satisfy
-  this. Those three structures come from `make_designs.py`, so they carry one repeated
-  design cycle at three lengths; they make the workflow runnable without 037, which is a
-  different claim from ranking designs nobody built to be easy. `C5` stays blocked until
-  real designs land.
+  this. Those four structures come from `make_designs.py`, so they carry one repeated
+  design cycle at four lengths; they make the workflow runnable without 037, which is a
+  different claim from ranking designs nobody built to be easy. `C5` stays open until
+  real designs land in the repo.
 
 ~~**Run by hand, not yet run:** `C6`.~~ **Done**, and it found a node 03 defect plus two
 defects in its own judge. See [reference/tier2-phase1-controls.md](reference/tier2-phase1-controls.md).
@@ -1017,9 +1032,13 @@ expensive mistake available here.
 - **The positive control is a synthetic idealised helix, which is the easiest designed
   positive there is.** `C12` is a textbook backbone carrying a repeating designed
   sequence. It establishes that the scorer is not broken; it does not establish that the
-  scorer discriminates among *real* designs, which is `C5` and is still blocked. The
-  native complexes that were supposed to do this job cannot: predicted at
-  `single_sequence` they fail for a reason unrelated to the score (finding 2).
+  scorer discriminates among *real* designs, which is `C5`. The native complexes that
+  were supposed to do this job cannot: predicted at `single_sequence` they fail for a
+  reason unrelated to the score (finding 2). `C5` has since been measured outside the
+  suite on 24 real designs, and the answer is that **the gating pair does not
+  discriminate**: it ships `design_4` at 0.2832 Å and 96.97 pLDDT with its chains passing
+  through the target, and `plddt_binder` rejects nothing `sc_rmsd_A` does not already
+  reject. See [reference/real-batch-24design-5o45.md](reference/real-batch-24design-5o45.md).
 - **The negative controls are scrambles, and a scramble is an easy negative.** The hard
   case is a design that looks fine and does not bind, and nothing in this repo can produce
   one without wet-lab data. So the suite can catch a scorer that is broken or merely

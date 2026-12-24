@@ -1,5 +1,5 @@
 name = "Align Target"
-description = "Phase 2 only: align the TARGET chain once per run, so the designed binder can be paired against it unaligned. The one node in this workflow permitted network egress, and the designed sequences are not inputs to it"
+description = "Phase 2 only: align the TARGET chain once per run, so the designed binder can be paired against it unaligned. The one node in this workflow permitted network egress. The designed sequences ARE inputs to it, and are kept out of the outgoing payload by a check immediately before the POST, not by their absence"
 
 # The inventory, and nothing else. The target chains are read out of node 01's inventory,
 # which is also where node 02 and node 04 read what they need -- a fact an upstream node

@@ -35,6 +35,29 @@ exported), the native positive controls were the wrong controls for a workflow t
 predicts at `single_sequence`, and `plddt_binder` cannot gate alone because 115 alanines
 score 95.81.
 
+### `tier2-phase2-controls.md`
+
+The Phase 2 control runs, all three of them, including the two that returned
+`NOT INTERPRETABLE` and why that was the correct verdict for a mis-specified control. Run
+3, on `C13`/`C14`, is where Gate B Phase 2 was met. It also carries the 2026-12-14
+correction: every complex invocation in all three runs ran a stray second query that
+ColabFold skipped while still exiting 0.
+
+### `real-batch-24design-5o45.md`
+
+The first run of 040 on output it did not generate for itself: 24 RFD4 designs against the
+vendored PD-L1 target, through both phases, 2026-12-13/14. Also not a captured artifact —
+it is a measurement with its provenance and its md5s attached, and it is here because two
+of its findings revise `validation_pipeline.md` §7 and §12 rather than describing the
+suite.
+
+The short version: 24 in, 20 pass, 16.7% rejected; `plddt_binder` rejects nothing
+`sc_rmsd_A` does not already reject; a design whose chains pass through the target scores
+0.2832 Å and 96.97 pLDDT and is shipped by the gate; and no threshold pair or length
+normalisation of the two gating metrics can admit a deposited binder without admitting
+that design, because the design is better on both metrics at once. That last result is
+what moves Phase 3's target off the gating pair.
+
 ## Files
 
 ### `monomer_scores_rank_001.json`

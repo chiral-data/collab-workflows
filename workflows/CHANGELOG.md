@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- workflow-040: Binder Design Validation — **Gate A is met in the image on all 55 cases;
+- workflow-040: Binder Design Validation — **Gate A is met in the image on all 56 cases;
   Gate B Phase 1 and Phase 2 are met on the GPU** (6 nodes: 01-ingest-designs,
   01b-align-target, 02-build-prediction-inputs, 03-predict, 04-score,
   05-filter-and-report). Depends on workflow-037: it reads 037's `*_generated.cif` and
@@ -44,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     95.81, above the real design. `sc_rmsd_A` is the metric doing the discriminating.
   - Interface scoring (`score_interface`) is built, off by default and **uncalibrated**.
     `iptm` and `pae_interaction` are reported and do not gate, pending Phase 3 controls.
+    Measured since, on a real 24-design batch: the two metrics that *do* gate cannot be
+    calibrated to separate the classes at all — a design whose chains pass through the
+    target beats a deposited binder on both of them at once — so Phase 3's target moves to
+    the interface pair and its blocker is labels rather than GPU time.
+    `workflow-040/tests/reference/real-batch-24design-5o45.md`.
   - `01b-align-target` is the only node permitted egress, declared as
     `[[external_services]]` per AI_WORKFLOW_GUIDE.md §1.6. The designed sequences ARE
     inputs to it, carried in `design_inventory.json`; what keeps them out of the outgoing

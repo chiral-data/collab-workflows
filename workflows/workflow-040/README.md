@@ -33,16 +33,26 @@ files plus `design_metrics.json`.
 ## When not to use this
 
 - **It does not tell you a design binds.** A sequence can recover its own backbone and
-  bind nothing. Interface scoring is built, off by default, and **uncalibrated**: `iptm`
-  and `pae_interaction` are reported and do not gate, because no control has yet been run
-  against either threshold and 115 alanines already score 95.81 pLDDT. Turning
-  `score_interface` on buys you a number to look at, not a verdict. See
-  [§12](validation_pipeline.md) for the phasing and [§4](validation_pipeline.md) for the
-  MSA decision the complex path rests on.
+  bind nothing — measured, not hypothetical: on a real 24-design batch, `design_4` scored
+  **0.2832 Å and 96.97 pLDDT** while 037 flagged its chains as passing through the target.
+  The default gate ships it, and cannot do otherwise, because the monomer prediction never
+  sees the target. Interface scoring is built, off by default, and **uncalibrated**:
+  `iptm` and `pae_interaction` are reported and do not gate. They have been run against
+  one labelled pair (`C13`/`C14`) and they classified both correctly, which is direction
+  and not calibration. Turning `score_interface` on buys you a number to look at, not a
+  verdict. See [§12](validation_pipeline.md) for the phasing, [§4](validation_pipeline.md)
+  for the MSA decision the complex path rests on, and
+  [tests/reference/real-batch-24design-5o45.md](tests/reference/real-batch-24design-5o45.md)
+  for the batch.
 - **There is no experimental data anywhere in this repo.** Everything here is in silico.
   A design that passes every threshold is a better hypothesis, not a result.
-- **The thresholds are uncalibrated.** They are literature conventions until the Phase 3
-  controls run. `tests/README.md` says what the suite does and does not establish.
+- **The thresholds are uncalibrated, and the two that gate cannot be fixed by
+  recalibrating them.** They are literature conventions. A real batch measured in
+  December 2026 showed `plddt_binder` rejecting nothing `sc_rmsd_A` does not already
+  reject, and showed that no threshold pair or length normalisation of the two can admit
+  a deposited binder (`C13`) without also admitting a design whose chains pass through
+  the target — the latter is better on *both* metrics at once. `tests/README.md` says what
+  the suite does and does not establish.
 - **Designs are unscreened.** 037's designs carry no SecureDNA screening, and passing
   validation makes synthesis *more* likely, not less. The notice travels into every
   artifact here.
@@ -160,7 +170,7 @@ the hints, which carry the reasoning.
 
 | Parameter | Type | Default | Notes |
 |---|---|---|---|
-| `max_sc_rmsd_a` | float | `2.0` | self-consistency cutoff, Å. Scale-dependent; a default to calibrate |
+| `max_sc_rmsd_a` | float | `2.0` | self-consistency cutoff, Å. Scale-dependent, but length is not the defect: normalising it does not help (see Phase 3). On the 24-design batch the distribution was bimodal with an empty gap from 1.69 to 3.27, so any cutoff in that range gives the same verdict |
 | `min_plddt_binder` | float | `80.0` | fold confidence, not binding |
 | `num_models` | integer | `5` | scores read from `rank_001` |
 | `num_recycle` | integer | `3` | right for a monomer; the complex path has its own `num_recycle_cplx`, default 6, after 026's 6–12 for multimers |
@@ -175,7 +185,7 @@ the hints, which carry the reasoning.
 |---|---|
 | Scaffold | done |
 | `01-ingest-designs` | **implemented** |
-| `01b-align-target` | **implemented** — Phase 2. Aligns the target once per run; the only node permitted egress, and the designed sequences are not inputs to it |
+| `01b-align-target` | **implemented** — Phase 2. Aligns the target once per run; the only node permitted egress. The designed sequences **are** inputs to it (they ride in `design_inventory.json`) and are kept out of the outgoing payload by `assert_no_designed_sequence()` immediately before the POST — a check that is shown refusing, not an absence |
 | `02-build-prediction-inputs` | **implemented**, both paths: `mono_<d>.fasta` always, plus `cplx_<d>.fasta` and `pairedmsa_<d>.a3m` when `score_interface` is on |
 | `03-predict` | **implemented**, both paths, with `--dry-run` for CI. The complex path has its own `msa_mode` and **refuses `single_sequence`**, which silently discards a precomputed alignment |
 | `04-score` | **implemented**, both paths. Self-consistency from the monomer, `iptm` / `pae_interaction` / `plddt_target` / `plddt_binder_in_complex` from the complex. Interface metrics are **reported and do not gate by default** |
@@ -188,7 +198,7 @@ the hints, which carry the reasoning.
 | Tier 2 controls, `C6` | **met** — a real `colabfold_batch` holding 2357 MiB killed at a 35 s budget, nothing surviving in a container that outlived the node, device back to 1 MiB. Found a node 03 defect: the predictor's stdout is block-buffered, so a kill lost it and the timeout reason was empty |
 | Tier 2 controls, Phase 2 | **Gate B Phase 2 met on `C13`/`C14`, run 3, 2026-11-25.** `iptm` separates **0.8400 against 0.2700, margin +0.5700**; `pae_interaction` 9.8550 against 23.4140 as a diagnostic. First Phase 2 control with both chains above 70 — `plddt_target` 90.30, `plddt_binder_in_complex` **88.92** — because `C13` is `7XYQ`'s `DBL1_03`, a deposited de novo binder. Two limits the judge prints itself: `C14` is an *easy* negative with its binder floored at 32.35, and the gate shows direction and dynamic range, **not calibration**. Runs 1–2 on `C8`/`C9` remain `NOT INTERPRETABLE` and correctly so. **Correction, 2026-12-14:** every complex invocation in all three runs also ran a stray second query that ColabFold skipped while still exiting 0, so node 03 reported a two-query invocation as a one-query success; the control numbers are unaffected and the record is corrected — `C10`/`C11` **met**; `C5` outstanding — [tests/reference/tier2-phase2-controls.md](tests/reference/tier2-phase2-controls.md) |
 | Phase 2 | **built, gated and measured — direction established, calibration not.** `01b` plus the `cplx_` path through 02–05, all complex-path cases passing and falsifiable. Gate B Phase 2 is met on `C13`/`C14`, the first control pair whose binder models unaided in a complex (88.92). What is still missing is a **hard negative** — a design that models well and does not bind — so the measured margin cannot yet separate a broken scorer from an easy negative. Interface scoring stays off by default and `iptm`/`pae_interaction` still do not gate |
-| Phase 3 | thresholds uncalibrated. `iptm` and `pae_interaction` have had no control run against them, which is why they do not gate |
+| Phase 3 | **not started, and redefined by measurement.** `iptm`/`pae_interaction` have now had one labelled pair run against them (`C13`/`C14`) and classified both correctly, but one positive and one easy negative is not a calibration set, so they still do not gate. The gating pair is worse off: a 24-design batch plus `C12`/`C13` showed `plddt_binder` adding nothing to `sc_rmsd_A`, six length normalisations all failing to admit `C13` without admitting a clashing design, and `design_6` **dominating** `C13` on both metrics at once — so no threshold pair can separate them. Phase 3's blocker is a **hard negative and a second positive**, not GPU time — [tests/reference/real-batch-24design-5o45.md](tests/reference/real-batch-24design-5o45.md) |
 
 ```
 bash tests/run_fixtures.sh                     # Tier 1: stage, run, judge, falsify (~1 min)
