@@ -1,7 +1,7 @@
 # workflow-040 test suite — plan and merge gate
 
-Status: **running.** 57 cases, Gate A met on the host and pending re-measurement in the
-image, Gate B Phases 1 and 2 met on the GPU; Phase 3 is not started and §12 of `validation_pipeline.md` records why its original
+Status: **running.** 57 cases, Gate A met both on the host and in the image, Gate B
+Phases 1 and 2 met on the GPU; Phase 3 is not started and §12 of `validation_pipeline.md` records why its original
 definition no longer holds. This file opened as a plan and kept its shape as the suite was
 built, so trust each case's own status column over any summary sentence.
 
@@ -657,7 +657,7 @@ work was loading the same machine, and passed both alone and in a full run with 
 otherwise idle. Nothing in that run touched node 03. Treat a lone failure of that check
 under load as a scheduling artefact and re-run it idle before believing it; every other
 check in the suite reads an artifact and is not timing-dependent.
-| Gate A **in the image** | **PENDING.** It was met on the 56-case suite — 55 pass, 0 FAIL, 1 gap of 56, 59/59 checks, 57 falsified, 2 not in the tree, 0 vacuous — measured **2026-12-23 on this branch's rebased tree** (commit `fd1269a0`) and identically on 2026-12-14 on the pre-rebase tree, with evidence at `john@100.112.149.103:~/wf040-evidence/tier1-image-56case-rebased/` and all **64 tracked files** compared against the committed tree, **zero differing**. That verdict does **not** cover the current suite: `clash-sunk-at-12` and its two checks were added afterwards, making 57 cases and 61 checks, and have never run in the image. The rule is the one that forced the 2026-12-23 re-measurement in the first place — a verdict does not carry across a change to what produced it — so it is recorded here as history, not as the gate. The one gap was `sigterm_ignoring_child_killed`, by design. Note the run must be driven **from the host**, so the harness launches each node *into* the image; run inside the container it cannot see `docker` and correctly reports itself a dry run |
+| Gate A **in the image** | **met on the current 57-case suite** — 56 pass, 0 FAIL, 1 gap of 57; 61 checks implemented, 61 named, 61 invoked; 59 broken by a corruption, 2 not in the tree and accounted for, **0 vacuous** — measured **2026-12-24 at commit `af07e726`** in `colabfold:2026_10_08` (`sha256:5729276005a6…`), 3813 s wall. `clash-sunk-at-12` passed and both its checks were falsified there. The one gap is `sigterm_ignoring_child_killed`, by design: the pid node 03 records is in the container's pid namespace and means nothing on this host, and the container's own exit would have ended the worker anyway, so the check refuses rather than passing for the wrong reason (§8.4); it is established by the host-interpreter run of the same case. **The in-image tally reads 2 not-in-the-tree where the host reads 3** for that same reason — the falsification tally counts only checks that had a passing invocation to corrupt, and in the image this one is a gap. Nothing about the check changed. The tree that ran was extracted from `git archive af07e726`, so it **is** the commit by construction, and was compared anyway: **65 files, zero differing**. That is 63 tracked under `workflow-040` plus the two workflow-037 files the harness executes — `make_designs.py` (`GENERATOR`) and `04-analyze/script.py` (`METRICS_NODE`). The previous fingerprint listed 64 and **omitted `04-analyze/script.py`**, the node that produces every `design_metrics.json` the suite reads; that omission is closed here. Evidence at `john@100.112.149.103:~/wf040-evidence/tier1-image-57case-af07e726/`. The commit recording this verdict sits one above `af07e726` and touches **only `.md` files**, so the fingerprint above will not reproduce against it byte for byte while every file the suite executes is unchanged — that is the one way the measured tree and `HEAD` differ, and it is stated here rather than left for a reader to discover by hashing. Note the run must be driven **from the host**, so the harness launches each node *into* the image; run inside the container it cannot see `docker` and correctly reports itself a dry run |
 | Gate B Phase 1 | **met**, measured twice on the GPU, offline; `C6` met separately |
 | Gate B Phase 1, falsified | 6 mutations, 6 refused — and that pass found 2 defects in the judge |
 | Gate B Phase 2 | **met**, on `C13`/`C14`, run 3. `iptm` **0.8400 against 0.2700, margin +0.5700** (gating); `pae_interaction` 9.8550 against 23.4140. First Phase 2 control with **both chains above 70**: `plddt_target` 90.30, `plddt_binder_in_complex` **88.92**, which is the measurement this repo had never made, that a designed sequence folds unaided in a complex. Two limits printed by the judge itself: `C14` is an **easy** negative, its binder floored at 32.35, so part of the margin is a badly modelled chimera; and the gate shows direction and dynamic range, **not calibration**. Evidence `~/wf040-evidence/tier2-phase2-c13-met/` |
@@ -693,11 +693,16 @@ counts; the host figures above are a dry run and the suite says so in its own ve
 of that run, and a dry run says so instead, in its header, in `run.json` and in its
 verdict.
 
-The image run differs from the host run in exactly one way, and it is the way it was
-built to differ: **one gap rather than none.** It is `sigterm_ignoring_child_killed`,
-which reports a gap in a container because a pid recorded inside one means nothing on the
-host — the claim is established by the host run and the image run says so rather than
-quietly passing (§8.4).
+The image run differs from the host run in one way it was built to differ in, and in one
+consequence of that. The difference is **one gap rather than none**:
+`sigterm_ignoring_child_killed` reports a gap in a container because a pid recorded inside
+one means nothing on the host — the claim is established by the host run and the image run
+says so rather than quietly passing (§8.4). The consequence is that the falsification
+tally reads **2 not in the tree in the image against 3 on the host**: it counts only
+checks that had a passing invocation to corrupt, and a check that gapped has none. Both
+numbers describe the same check set; neither is a change to a check. Expect that pair of
+differences and nothing else — any third difference between a host run and an image run is
+a finding, not a quirk of the container.
 
 **Gate A in the image now covers the complex path.** All five cases that had reported a
 gap in every previous run — `cplx-input-has-one-colon`, `gapped-target`,
@@ -707,9 +712,11 @@ say it could not measure.
 
 Two cases were added after the 53-case image run started,
 `binder-plddt-in-complex-is-the-binder` and the `binder_length_measured` expectation on
-`rmsd-identity`, bringing the suite to 54 and the checks to 58. **That run has now been
-redone on the full suite and Gate A is met on all 54**, so the earlier figure is
-superseded rather than patched.
+`rmsd-identity`, bringing the suite **as it then stood** to 54 and the checks to 58. That
+run was redone on the whole of it and Gate A was met on all 54, so the earlier figure was
+superseded rather than patched. The suite has grown twice since — to 56, and now to 57 —
+and each time the verdict was re-measured rather than carried forward; the current figures
+are the ones in the table above, not the 54 in this paragraph.
 
 Worth recording how close that went wrong. The 53-case run was very nearly reported as
 covering 54: the trees on both machines hashed identically when checked, which looked like

@@ -23,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- workflow-040: Binder Design Validation — **Gate A is met on the host on all 57 cases and
-  is pending re-measurement in the image; Gate B Phase 1 and Phase 2 are met on the GPU** (6 nodes: 01-ingest-designs,
+- workflow-040: Binder Design Validation — **Gate A is met in `colabfold:2026_10_08` on all
+  57 cases; Gate B Phase 1 and Phase 2 are met on the GPU** (6 nodes: 01-ingest-designs,
   01b-align-target, 02-build-prediction-inputs, 03-predict, 04-score,
   05-filter-and-report). Depends on workflow-037: it reads 037's `*_generated.cif` and
   `design_metrics.json`, and extends `workflow-037/tests/make_designs.py` in place. Four
