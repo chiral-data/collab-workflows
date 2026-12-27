@@ -1,0 +1,67 @@
+name = "Predict Structures"
+description = "Refold each designed sequence independently with ColabFold, one invocation per design, offline"
+# cplx_*.fasta and pairedmsa_*.a3m arrive only when score_interface asked for them. The
+# node reads prediction_inputs.json for what to run and never globs for work, so an absent
+# complex is an absent record rather than an empty directory it has to interpret.
+inputs = [
+  "mono_*.fasta",
+  "cplx_*.fasta",
+  "pairedmsa_*.a3m",
+  "prediction_inputs.json",
+]
+# Flat, and prefixed per design. Silva's ports match file NAMES, not paths, so a
+# per-design subdirectory would be flattened on the way into node 04's inputs -- which is
+# exactly how workflow-026 conflates designs: its 02_predict "copies all colabfold output
+# flat into ./outputs/, so N designs' files land in one directory undistinguished"
+# (818954e9). The separation therefore has to live in the filename, and it does: ColabFold
+# names its outputs after the record id, and node 02 writes one record per design.
+# Workflow-037 node 03 flattens the same way and keeps a parent-directory prefix on a name
+# collision rather than overwriting silently (cb3f6d23).
+#
+# All five ranks are kept, not just rank_001. Node 04 selects rank_001; the rest are what
+# makes a bad score diagnosable afterwards, which 029 lost by discarding prediction output
+# for designs that failed (2359ffa4).
+outputs = [
+  "*_scores_rank_*.json",
+  "*_rank_*.pdb",
+  "prediction_manifest.json",
+]
+
+[container]
+image = "colabfold:2026_10_08"
+# Redundant under silva 0.6.0, which reads [resources] below and emits a Note that this
+# key is ignored. Kept for the same reason workflow-037 keeps it (97a16f7c): silva 0.5.0
+# is still installed at /usr/local/bin on the GPU estate and its schema has no
+# [resources] at all, so there use_gpu = true is the only thing that passes the device
+# through. This is the one node that cannot run without one. Carrying both costs a
+# cosmetic Note; carrying neither costs a CPU-only scheduling decision. The CPU nodes get
+# no counterpart, since use_gpu = false was already 0.5.0's default.
+use_gpu = true
+
+# NOT DECLARED, and that is the honest state rather than an omission. `description` above
+# says "offline", and until the fix below that claim rested entirely on the harness:
+# every committed run pins this node with `docker run --network none`
+# (tests/run_controls_phase2.sh:198, :212, run_controls.sh:130, run_c6.sh:80), and nothing
+# in this manifest asks the platform for the same thing. Under Silva the node therefore
+# gets whatever network the container ambiently has.
+#
+# That mattered. The scratch input directory used to be keyed on `design` alone, so the
+# complex arm ran a second query over the designed binder's bare fasta and, under
+# `mmseqs2_uniref_env`, sent it to the MSA server. `--network none` is the only reason no
+# designed sequence left the host. The directory is now keyed on design AND mode and
+# assert_one_query() refuses more than one staged query, so the stray query cannot be
+# built; but a declaration here would have made the platform refuse the egress too, which
+# is the stronger guarantee.
+#
+# An `egress = "none"` counterpart to 01b's `egress = "optional"` is the obvious thing to
+# add. It is NOT added here because this silva build has no `validate` subcommand to check
+# the value against (probed, 2026-12-14), and shipping an unrecognised key into a
+# production manifest to assert a security property would be asserting rather than
+# measuring -- the exact habit this workflow exists to avoid. Add it once the accepted
+# values are confirmed against the platform.
+
+[resources]
+gpu = "required"
+
+[scripts]
+run = "run.sh"
