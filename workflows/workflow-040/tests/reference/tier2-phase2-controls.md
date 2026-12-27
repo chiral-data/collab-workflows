@@ -1016,7 +1016,8 @@ to want a `MET` verdict. It was caught by reading the reasons rather than the ex
 
 ### Evidence
 
-`~/wf040-evidence/tier2-phase2-c13-met/` on `amd-c12-1`, written in a single step together
+`john@100.112.149.103:~/wf040-evidence/tier2-phase2-c13-met/` — that is on the GPU host
+`amd-c12-1`, not on the reader's own machine — written in a single step together
 with the md5s of the three scripts that produced it, because a hash taken afterwards proves
 what a file is now and not what a process read when it ran:
 

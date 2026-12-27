@@ -71,7 +71,7 @@ already paid for knowledge 040 needs, and one of them has built most of node 04.
 | Does supplying the target's coordinates as a template rescue `single_sequence`? | `92cf05b5` | **No — measured.** This rules out the obvious cheap fix. |
 | What happens if the target chain is trimmed to the segment that matters? | `8e4772a7` | It models far worse. A carved-out segment reaches ~42 pLDDT where the whole chain reaches 81, and the interface PAE floor moved 7.6 → 15.4 Å against a threshold of 10, putting that filter out of reach for *every* design: two 8×2 runs scored 2/16 before and 0/16 after. |
 | Why does either of those break the interface metrics? | `8e4772a7` | **Interface PAE can be no better than the worse-modelled of the two chains.** This single rule explains both results and drives §4. |
-| Is a separate monomer prediction needed for Cα RMSD? | `029/04` | Not necessarily — 029 takes its backbone RMSD from the complex prediction alone. See §11.4. |
+| Is a separate monomer prediction needed for Cα RMSD? | `029/04` | Unresolved here. 029 takes its backbone RMSD from the complex prediction alone, so it is possible in principle; 040 has never measured the two against each other and has no column to do it with. See §11.4. |
 | Does a `--dry-run` path for a prediction node already exist? | `026/02_predict/script.py:37` | Yes. Copy that pattern. |
 | Why can 026 not predict a complex? | `d3d707ed` | `026/01_validate_fasta` checks every sequence against `ACDEFGHIKLMNPQRSTVWYX`, which has no `:`. The only syntax that encodes a complex is rejected before prediction. |
 
@@ -1426,17 +1426,35 @@ complexes do not separate from scrambled ones with a well-modelled target, vanil
 ColabFold is insufficient and initial-guess support becomes a prerequisite rather than a
 refinement.
 
-### 11.4 Partly closed: is a monomer prediction needed at all?
+### 11.4 Open, and blocked on a column that does not exist: is a monomer prediction needed at all?
 
 029 takes its Cα RMSD from the complex prediction alone, with no separate monomer run, so
 this is possible in principle.
 
 It does not change Phase 1, which has no complex path and therefore needs the monomer run
-regardless. It becomes a Phase 2 question with a concrete test: compare `sc_rmsd_A`
-computed from the monomer prediction against the same quantity read off the binder chain
-of the complex prediction, on the positive controls. If they agree, drop the monomer run
-and halve the GPU cost. Expect them not to agree exactly — the monomer number is the
-cleaner self-consistency signal, since the complex prediction has the target to lean on.
+regardless. It is a Phase 2 question with a concrete test: compare `sc_rmsd_A` computed
+from the monomer prediction against the same quantity read off the binder chain of the
+complex prediction, on the positive controls. Expect them not to agree exactly — the
+monomer number is the cleaner self-consistency signal, since the complex prediction has
+the target to lean on.
+
+**That test has never been run, and cannot be run from what 040 currently produces.** This
+section was headed "Partly closed" on the strength of 029 having done it, which is a
+statement about 029 and not about anything measured here. Node 04 computes `sc_rmsd_A`
+from the monomer prediction only; there is no complex-path counterpart in `COLUMNS`, so
+there is no second number to compare the first against. Closing this means first adding
+that column — RMSD taken over the binder chain of the complex prediction, with its own
+mapping assertion — and only then running the comparison. Until that exists the question
+is open, not partly closed.
+
+**The payoff was also overstated.** This section said dropping the monomer run would
+"halve the GPU cost". The measured batch says otherwise: Phase 2 is ~9000 s for 48
+predictions, and Phase 1 measured the monomer prediction at 81.0 s each, so the 24 monomer
+runs are roughly 1950 s of that ~9000 — about **a fifth of Phase 2, not a half**. The
+complex predictions are the larger and more expensive half, and they are the ones this
+change would keep. A fifth is still worth having, but it does not justify the change
+on cost alone — and the paragraph above already says the monomer number is the cleaner
+self-consistency signal of the two, which is the stronger reason to keep it.
 
 ### 11.5 Open: GPU budget per design
 
@@ -1463,7 +1481,8 @@ prediction to a monomer on a real Silva run while `silva validate` reported six 
 0.2700**, margin **+0.5700**, with `pae_interaction` 9.8550 against 23.4140 as a
 diagnostic. Ten falsifier mutations refused against the real measured tree and one
 exemption granted and disclosed. Evidence in
-`~/wf040-evidence/tier2-phase2-c13-met/` and the full record in
+`john@100.112.149.103:~/wf040-evidence/tier2-phase2-c13-met/` (the GPU host, not the
+reader's own machine) and the full record in
 `tests/reference/tier2-phase2-controls.md`.
 
 What made it possible was fixing the **control**, not the workflow. `C13` is `7XYQ`'s

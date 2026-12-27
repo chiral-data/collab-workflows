@@ -38,11 +38,14 @@ is `assert_no_designed_sequence()` immediately before the POST, shown refusing b
 `egress-refuses-a-designed-sequence` fixture. One sequence went out — the fused target
 chain, public native protein from the PDB.
 
-Evidence, with `MD5SUMS` beside each:
+Evidence, with `MD5SUMS` beside each. **It lives on the GPU host, not in this repo and not
+under the home directory of whoever is reading this** — the paths below are on
+`john@100.112.149.103` (hostname `amd-c12-1`), which is also the only machine here with a GPU:
 
-- `~/wf040-evidence/filter-rate-24design-5o45/` — Phase 1, plus `norm.py` and
-  `length-normalisation-analysis.txt`
-- `~/wf040-evidence/phase2-24design-5o45/` — Phase 2, plus `phase2.py` and `phase2-table.txt`
+- `john@100.112.149.103:~/wf040-evidence/filter-rate-24design-5o45/` — Phase 1, plus
+  `norm.py` and `length-normalisation-analysis.txt`
+- `john@100.112.149.103:~/wf040-evidence/phase2-24design-5o45/` — Phase 2, plus
+  `phase2.py` and `phase2-table.txt`
 
 ## Phase 1: the filter rate
 
@@ -85,10 +88,26 @@ second is doing work.
 
 ### Cost
 
-Validation costs **1.63× generation** per design on this hardware (81.0 s against 49.7 s).
-Phase 2 roughly triples that again. A validation step that costs more than the generation
-it filters is worth stating plainly in the README, because it is the thing a user will
-notice first.
+Phase 1 validation costs **1.63× generation** per design on this hardware (81.0 s against
+49.7 s). Phase 2 costs far more than that, and the figure is worth stating as a multiple of
+generation rather than of Phase 1, because that is the comparison a user makes:
+
+| Against 1193.3 s of generation | Wall clock | Multiple |
+|---|---|---|
+| Phase 1 alone | 1944.6 s | **1.63×** |
+| Phase 2 alone | ~9000 s (~2.5 h) | **~7.5×** |
+| Both passes, as actually run here | ~10900 s | **~9×** |
+
+Phase 2 is a second pass over the same designs rather than an extra step on the first, so
+it re-runs the 24 monomer predictions alongside the 24 complex ones — 48 predictions in
+all, which is where its cost comes from. Running both, which is what this batch did, costs
+about **nine times** the generation it filters.
+
+An earlier version of this section said Phase 2 "roughly triples that again", which reads
+as about 5× generation and understates the measured cost by roughly half. The ~2.5 h is
+itself a rounded wall-clock figure, so the derived multiples are approximate — but not
+approximate enough to excuse that sentence. A validation step that costs nine times the
+generation it filters is the thing a user notices first, and the README says so plainly.
 
 ## Phase 2: the interface metrics, measured on real designs for the first time
 

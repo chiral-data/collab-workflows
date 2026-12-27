@@ -59,6 +59,12 @@ files plus `design_metrics.json`.
   a deposited binder (`C13`) without also admitting a design whose chains pass through
   the target — the latter is better on *both* metrics at once. `tests/README.md` says what
   the suite does and does not establish.
+- **It costs more GPU time than the generation it filters.** Measured on a real 24-design
+  batch: generation 1193.3 s, Phase 1 validation 1944.6 s (**1.63×**), Phase 2 ~2.5 h
+  (**~7.5×**). Phase 2 is a second pass rather than an extra step, so it re-runs the
+  monomer predictions alongside the complex ones; running both, as that batch did, costs
+  about **nine times** generation. Budget for that before turning `score_interface` on —
+  it is the thing users notice first, and the uncalibrated metrics it buys do not gate.
 - **Designs are unscreened.** 037's designs carry no SecureDNA screening, and passing
   validation makes synthesis *more* likely, not less. The notice travels into every
   artifact here.
