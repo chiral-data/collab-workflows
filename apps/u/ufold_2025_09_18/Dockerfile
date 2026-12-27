@@ -48,13 +48,27 @@ RUN pip install --no-cache-dir \
     timm==0.9.7 \
     munch
 
-# Clone UFold repository
+# UFold is pinned: the weights and the patch below match this commit.
 WORKDIR /opt
-RUN git clone https://github.com/uci-cbcl/UFold.git
+RUN git clone https://github.com/uci-cbcl/UFold.git \
+    && git -C UFold checkout --quiet 75bd9acc83826059682dfca9d3659df66b132cd1
 
-# Copy data and models folders into the UFold directory
-COPY data/ /opt/UFold/data/
-COPY models/ /opt/UFold/models/
+# ufold_predict.py loads only this checkpoint, from the authors' Google Drive (linked
+# in their README). Their data/ folder is benchmark sets, which prediction doesn't read.
+RUN wget -q -O /opt/UFold/models/ufold_train_alldata.pt \
+    "https://drive.usercontent.google.com/download?id=1DJDkKwZNdt-cwKPkDxu3ErWqoTK2k7uy&export=download&confirm=t" \
+    && echo "ea84411dd59f230b0a79d984c116dad8c8a75bef1b9d0079376b581d0cdae64b  /opt/UFold/models/ufold_train_alldata.pt" | sha256sum -c -
+
+# Make ufold_predict.py run here. Upstream hard-codes the second GPU, uses CUDA in
+# forked data-loader workers, and draws figures with a VARNA jar it doesn't ship
+# (so results/save_varna_fig stays empty).
+RUN sed -i \
+    -e 's/torch.cuda.set_device(1)/torch.cuda.is_available() and torch.cuda.set_device(0)/' \
+    -e "s/map_location='cuda:1'/map_location='cpu'/" \
+    -e 's/cuda:1/cuda:0/' \
+    -e "s/'num_workers': 6/'num_workers': 0/" \
+    -e 's/^\( *\)subprocess.Popen(\["java".*/\1pass/' /opt/UFold/ufold_predict.py \
+    && ! grep -nE "cuda:1|set_device\(1\)|'num_workers': 6|^ *subprocess.Popen" /opt/UFold/ufold_predict.py
 
 # Add UFold to Python path
 ENV PYTHONPATH="/opt/UFold:${PYTHONPATH}"
