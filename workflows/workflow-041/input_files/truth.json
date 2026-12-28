@@ -1,0 +1,117 @@
+{
+  "seed": 20261224,
+  "depth": 120,
+  "planted": {
+    "TARGET": {
+      "target": {
+        "0": 1.0,
+        "1": 6.0,
+        "2": 40.0,
+        "3": 220.0
+      },
+      "control": {
+        "1": 1.0,
+        "2": 1.0,
+        "3": 1.0
+      }
+    },
+    "STICKY": {
+      "target": {
+        "0": 1.0,
+        "1": 5.0,
+        "2": 35.0,
+        "3": 190.0
+      },
+      "control": {
+        "1": 5.0,
+        "2": 34.0,
+        "3": 185.0
+      }
+    },
+    "ABUNDANT0": {
+      "target": {
+        "0": 60.0,
+        "1": 55.0,
+        "2": 55.0,
+        "3": 58.0
+      },
+      "control": {
+        "1": 57.0,
+        "2": 56.0,
+        "3": 55.0
+      }
+    },
+    "DUPBURST": {
+      "target": {
+        "0": 1.0,
+        "1": 1.0,
+        "2": 1.0,
+        "3": 1.0
+      },
+      "control": {
+        "1": 1.0,
+        "2": 1.0,
+        "3": 1.0
+      }
+    }
+  },
+  "dupburst_spike": {
+    "round": 3,
+    "arm": "target",
+    "replicate": "1",
+    "extra_reads": 900
+  },
+  "clones": {
+    "TARGET": {
+      "cdr3_aa": "ARHVIDMIVVVITTQNPDP"
+    },
+    "STICKY": {
+      "cdr3_aa": "ARNTLGGSSSGSYLYAFDI"
+    },
+    "ABUNDANT0": {
+      "cdr3_aa": "ANGGFDY"
+    },
+    "DUPBURST": {
+      "cdr3_aa": "KNDITIFGVVIIPDYGMDV"
+    },
+    "BG000": {
+      "cdr3_aa": "AREGLGYCSGGSCEVNYYYMDV"
+    },
+    "BG001": {
+      "cdr3_aa": "VRNLVSVVHVVVVAAIVCRYNWFDP"
+    },
+    "BG002": {
+      "cdr3_aa": "ARDRKYCSGGGDFQH"
+    },
+    "BG003": {
+      "cdr3_aa": "AKDGGGVLLWFRELLPGDY"
+    },
+    "BG004": {
+      "cdr3_aa": "AIGHGCLSPIYDSSGYFRDYYYYYYMDV"
+    },
+    "BG005": {
+      "cdr3_aa": "ARDKGITMIVVVITLRYFQH"
+    },
+    "BG006": {
+      "cdr3_aa": "ARLIAAAGTHYYYYGMDV"
+    },
+    "BG007": {
+      "cdr3_aa": "ATLWPLDFWSGYYTFVPYFDY"
+    },
+    "BG008": {
+      "cdr3_aa": "ARDIAVVYFDY"
+    },
+    "BG009": {
+      "cdr3_aa": "SGGDCYSTEYFQH"
+    },
+    "BG010": {
+      "cdr3_aa": "ARELGYCSSTSCYKVPYYYGMDV"
+    },
+    "BG011": {
+      "cdr3_aa": "AVAFPDSSGYYPRQDY"
+    }
+  },
+  "n_background": 12,
+  "has_control": true,
+  "has_round0": true
+}
