@@ -1,0 +1,43 @@
+name = "Ingest Campaign"
+description = "Read and validate the campaign manifest, and write the one file every downstream node reads for round order, arm roles, library format, loci and the clonotype definition"
+inputs = []
+outputs = [
+  "campaign.json",
+  "campaign_summary.csv",
+]
+
+[container]
+image = "display-repertoire:2026_12_24"
+
+[scripts]
+run = "run.sh"
+
+[params.input_file]
+type = "file"
+default = "input_files/campaign_manifest.csv"
+hint = "Campaign manifest CSV: round,arm,replicate,r1,r2 — one row per FASTQ (pair). Round 0 is the naive library and takes arm 'naive'"
+
+[params.reads_dir]
+type = "string"
+default = "input_files/reads"
+hint = "Directory the manifest's r1/r2 paths are resolved against"
+
+[params.library_format]
+type = "string"
+default = "vhh"
+hint = "Display library construct: vhh (single domain), scfv (VH-linker-VL) or fab (chains amplified separately, no pairing)"
+
+[params.germline_db]
+type = "string"
+default = "human"
+hint = "abstar germline database. Only IG V/D/J alleles are used and those are OGRDB-sourced"
+
+[params.loci]
+type = "string"
+default = "IGH"
+hint = "Comma-separated loci: IGH for VHH, IGH,IGK,IGL for scFv or Fab. TR loci are refused"
+
+[params.clonotype_definition]
+type = "string"
+default = "cdr3_aa_vj"
+hint = "cdr3_aa_vj (identical CDR3 amino acid sequence plus same V and J gene) or cdr3_aa"
