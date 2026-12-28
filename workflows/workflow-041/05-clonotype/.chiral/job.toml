@@ -1,0 +1,15 @@
+name = "Clonotype"
+description = "Group annotated unique sequences into clonotypes using the definition node 01 fixed, sum their per-sample counts, choose a deterministic representative sequence, and measure per-sample diversity"
+inputs = ["campaign.json", "annotations.tsv", "counts.tsv"]
+outputs = [
+  "clonotypes.tsv",
+  "clonotype_counts.tsv",
+  "clonotype_summary.json",
+  "diversity.csv",
+]
+
+[container]
+image = "display-repertoire:2026_12_24"
+
+[scripts]
+run = "run.sh"
