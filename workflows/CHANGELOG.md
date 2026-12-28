@@ -5,6 +5,77 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-12-28]
+
+### Added
+
+- workflow-041: **a second annotation mode that needs no germline database.**
+  `annotation_mode = cdr3` cuts the CDR3 out of each read by its flanking motifs — the conserved
+  second cysteine of FR3 at the 5' end, the J-region FR4 motif (`W-G-x-G` heavy, `F-G-x-G`
+  light) at the 3' — over six frames, and consults no germline at all.
+  - **Why.** The three public antibody display campaigns surveyed for this workflow were all
+    rejected by `vdj` mode, and for reasons that recur rather than reasons peculiar to those
+    studies: two were species abstar bundles no database for (chicken, camelid) and one
+    sequenced a 76 nt CDR H3 amplicon with no FR1-FR3 to assign a V gene from. A pipeline that
+    cannot run on most of the data its field produces is narrower than its statistics deserve.
+  - **The honesty boundary.** A CDR3 bounded at its 5' end by the conserved cysteine is an IMGT
+    CDR3. One whose read simply began inside the CDR3 is bounded by the amplification primer and
+    is comparable within its own campaign and nowhere else. The two are counted and labelled
+    separately and `cdr3_anchor` (`cys_trp` / `frame_start` / `mixed`) rides on every
+    annotation, clonotype and ranked row. Two equally well anchored segments is ambiguity and is
+    refused, not resolved by picking one.
+  - **What the mode costs, stated rather than papered over.** No V or J gene, no productivity
+    call, no variable domain — every germline-derived column is written empty, not plausible.
+    Node 07 therefore exports **no panel rows**: a CDR3 segment has no framework and nobody can
+    express one. `panel.csv` carries its header and `panel_withheld_reason` explains it, in the
+    summary and in the report. The deliverable in that mode is a shortlist of CDR3s to find in
+    the library, not constructs to order.
+  - Node 01 settles the three consequences once and writes them down rather than letting each
+    node rediscover them: the clonotype definition narrows to `cdr3_aa` (nothing to group V and
+    J on), `pairing_recoverable` becomes `no`, `germline_consulted` becomes false. Node 05 fails
+    if `campaign.json` ever disagrees with it.
+  - Node 02's length floor is now mode-dependent. The 150 nt `vdj` floor would discard every
+    read of a 76 nt amplicon and fastp would still exit 0, so the run would reach node 04 with
+    empty FASTQs and no explanation; `cdr3_min_read_length` replaces it, and `qc.json` records
+    which floor was applied and why.
+
+### Fixed
+
+- workflow-041: `chain_for_locus` returned `light` for **anything** that was not IGH, so an
+  empty or unrecognised locus became a light-chain claim on every ranked row. It now returns
+  `unknown`, which is what a CDR3 cut out by its FR4 motif actually tells you when the campaign
+  declared more than one locus.
+- workflow-041: the report's shortlist column was headed `Round-0 freq` while the value it
+  showed is `baseline_freq`, which node 06 falls back to the first selected round for when a
+  campaign has no naive library — the exact case the column was renamed for. Now `Baseline
+  freq`, with `enrichment_basis` saying which round it came from.
+
+### Verified
+
+- workflow-041: **the first real campaign this pipeline has analysed end to end.** The E1 arm of
+  SRP158510 — eight runs, three rounds, a `_mock` control arm, replicates at R2 and R3,
+  reconstructed from the SRA `experiment_title` field — run through all eight nodes in `cdr3`
+  mode, subsampled to 200,000 reads per sample (1.6 M total against 31 M at full depth), in 2 min
+  27 s.
+  - 929,482 uniques after dereplication; 488,214 CDR3s extracted (52.5%), 404,813
+    cysteine-anchored; 378,526 clonotypes; 13,333 above the count floor; **546 significant
+    against the mock arm** at FDR 0.05.
+  - The biology came out right, which is the part a synthetic fixture cannot check: evenness
+    falls 0.967 -> 0.922 -> 0.455 across the target arm while the mock stays at 0.989 -> 0.979
+    -> 0.971, and the top clone goes from 1.3% to 20.6% of the target arm against 2.1% of the
+    mock. That is the signature of a selection that bit.
+  - Independent corroboration of the anchoring, from outside the code: every one of the top ten
+    ranked CDR3s begins `AR`, the canonical CDR H3 start immediately after IGHV's `...YYC-AR`.
+    Nothing in `cdr3` mode knows that — there is no germline, no V gene and no framework in
+    play — so the cysteine anchor finding the right boundary is what puts those residues first.
+  - What it does not establish: the study's own hit list is not available to us, so this is not
+    a recall measurement; `vdj` mode has still never seen real data; and 47.5% of uniques
+    carried no FR4 motif and are unexplained.
+- workflow-041: 162 logic checks, 29 mutations caught (0 escaped), 80 end-to-end checks — all
+  passing inside the image under `--network none`. The new end-to-end scenario D runs a whole
+  campaign cut to the real SRP158510 amplicon geometry and pins that `cdr3` mode claims nothing
+  it did not measure.
+
 ## [2026-12-24]
 
 ### Added

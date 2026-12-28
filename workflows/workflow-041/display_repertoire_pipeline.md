@@ -3,10 +3,12 @@
 Status: **built and run end to end inside the image, with the network off.** The image
 (`display-repertoire:2026_12_24`, 574 MB) builds clean, and its germline-provenance assertion
 confirms inside the image what this document claims about licensing: 396 IG V/D/J alleles, all
-OGRDB-sourced. All eight nodes and all three suites run under `--network none` (130 logic
-checks, 23 mutations caught, 52 end-to-end checks, 0 failures, 2026-12-27), on the committed
-example, a single-end campaign and a campaign with no control arm. The image is registered in
-`apps/applications.json` and CI publishes it on merge; no real campaign has been analysed. The upstream facts in
+OGRDB-sourced. All eight nodes and all three suites run under `--network none` (162 logic
+checks, 29 mutations caught, 80 end-to-end checks, 0 failures, 2026-12-28), on the committed
+example, a single-end campaign, a campaign with no control arm and a CDR3-amplicon campaign.
+The image is registered in `apps/applications.json` and CI publishes it on merge. **A real
+campaign has now been analysed end to end — the E1 arm of SRP158510, eight samples, in `cdr3`
+mode — and reproduced a panning signature**; `vdj` mode has still never seen real data. The upstream facts in
 [Upstream facts](#upstream-facts-this-design-is-built-on) were read from PyPI, the GitHub API,
 the projects' own licensing pages and the shipped germline database on **2026-12-24**; items
 still marked *unverified* were not, and are listed again in [Open items](#open-items).
@@ -346,8 +348,17 @@ Four things were settled by building the thing, and each changed the design:
 5. **Workflow-039's panel schema** is read from an unmerged branch and may still change.
 6. **scFv partner-chain recovery** (see decision 4 above) — the design's own stated capability
    that v1 does not implement.
-7. **Tier 2 verification has not been done**: no published campaign has been re-analysed, and no
-   dataset has been chosen.
+7. **Tier 2 verification is half done.** The E1 arm of SRP158510 has been run end to end in
+   `cdr3` mode, on a 200,000-read-per-sample subsample, and reproduced the diversity collapse and
+   control-arm contrast a working selection should show. It is not a recall measurement: that
+   study's own hit list is not available to us. `vdj` mode has still never analysed real data,
+   and full-depth scale (31 M reads for E1) is untested.
+8. **47.5% of real unique sequences carried no FR4 motif** and are unexplained. They may be
+   off-target amplification, primer dimer or reads whose motif was mutated, and `cdr3` mode does
+   not distinguish those — it counts them as `no_fr4_motif` and moves on. Worth characterising
+   before the mode is trusted for a yield claim.
+9. **`cdr3` mode's light-chain path has never been run on light-chain data.** The `F-G-x-G`
+   motif is unit-tested against a hand-built read only.
 
 ## Verification
 
@@ -371,7 +382,7 @@ A second scenario drops the control arm entirely and asserts that
 enrichment is still computed rather than withheld. A third asserts that the germline licensing
 guard raises rather than reporting a zero it did not measure.
 
-**Mutation testing is done.** 23 mutations, each disabling one piece of reasoning and each
+**Mutation testing is done.** 29 mutations, each disabling one piece of reasoning and each
 required to make its invariant fail; 0 escaped. Per the workflow-040 standard, this is what
 stops a check passing for the wrong reason. Three of the mutation tests were themselves
 inverted on the first run and reported escapes — the suite found bugs in the suite.

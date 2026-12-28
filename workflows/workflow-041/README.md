@@ -6,11 +6,12 @@ version: "0.1.0"
 deprecated: false
 description: >
   Display campaign repertoire analysis. Takes FASTQ from each round of an antibody
-  display selection, runs QC and dereplication, annotates with abstar against OGRDB
-  germlines, groups reads into clonotypes, measures round-over-round enrichment with a
-  target-versus-control specificity contrast, and exports a ranked panel in
-  workflow-039's format. CPU only, no network.
-tags: [antibody-discovery, display-library, repertoire, ngs, airr, clonotype, enrichment, cpu]
+  display selection, runs QC and dereplication, assigns V(D)J with abstar against OGRDB
+  germlines or cuts the CDR3 out by its flanking motifs with no germline at all, groups
+  reads into clonotypes, measures round-over-round enrichment with a target-versus-control
+  specificity contrast, and exports a ranked panel in workflow-039's format. CPU only, no
+  network.
+tags: [antibody-discovery, display-library, repertoire, ngs, airr, clonotype, enrichment, cdr3, cpu]
 ---
 
 # Workflow 041: Display Campaign Repertoire Analysis
@@ -19,16 +20,23 @@ tags: [antibody-discovery, display-library, repertoire, ngs, airr, clonotype, en
 > (`display-repertoire:2026_12_24`, 574 MB) builds clean and its three build-time assertions
 > pass — including the germline-provenance check, which reports *396 IG V/D/J alleles, all
 > OGRDB-sourced*. All eight nodes, and all three test suites, run inside it under
-> `--network none`: 130 logic checks, 23 mutations caught, 52 end-to-end checks, 0 failures.
+> `--network none`: 162 logic checks, 29 mutations caught, 80 end-to-end checks, 0 failures.
 > A review pass after the build found four defects — including one where a dead replicate made
 > `replicate_concordance` promote the duplicate bursts it exists to catch — all fixed, each
 > pinned by a test verified to fail against the pre-fix code. Single-end campaigns now run end
 > to end too.
 > Registered in `apps/applications.json` as
 > `ghcr.io/chiral-data/display-repertoire:2026_12_24`; CI publishes that image when this branch
-> merges to `main`. What has *not* happened: no real campaign has been analysed — every number so far came
-> from synthetic reads whose answer was planted. See [tests/README.md](tests/README.md) for
-> exactly what was run and what the gaps are.
+> merges to `main`.
+>
+> **A real campaign has now been analysed end to end**: the E1 arm of SRP158510 — eight samples,
+> three rounds, a mock control arm and replicates — through the new `cdr3` annotation mode, which
+> cuts the CDR3 out by its flanking motifs and consults no germline. 488,214 CDR3s from 929,482
+> uniques, 546 clonotypes significant against the mock at FDR 0.05, and diversity collapsing in
+> the target arm while the mock stays flat — the signature of a selection that bit. What has
+> *not* happened: `vdj` mode has still never seen real data, that run was a 200,000-read-per-sample
+> subsample, and the study's own hit list is not available to us, so none of it is a recall
+> measurement. See [tests/README.md](tests/README.md) for exactly what was run and what the gaps are.
 
 A discovery team panned an antibody library against a target. They have FASTQ files from each
 round of selection and no idea which of the millions of sequences in them matter.
@@ -75,13 +83,13 @@ None of this is a binding assay, and the report says so in its own section.
 
 | Node | What it does |
 |---|---|
-| [`01-ingest-campaign`](01-ingest-campaign/) | Reads the campaign manifest, validates that it describes a campaign that can be analysed, and writes the one file every downstream node reads for round order, arm roles, library format, loci and the clonotype definition. |
-| [`02-qc-reads`](02-qc-reads/) | Trims and merges reads with `fastp`, failing the run when a sample's merge rate collapses, and measuring whether an scFv library's merged reads actually span the VH-linker-VL construct. |
+| [`01-ingest-campaign`](01-ingest-campaign/) | Reads the campaign manifest, validates that it describes a campaign that can be analysed, and writes the one file every downstream node reads for round order, arm roles, library format, loci, the clonotype definition and the annotation mode. |
+| [`02-qc-reads`](02-qc-reads/) | Trims and merges reads with `fastp`, applying the length floor the annotation mode calls for, failing the run when a sample's merge rate collapses, and measuring whether an scFv library's merged reads actually span the VH-linker-VL construct. |
 | [`03-dereplicate`](03-dereplicate/) | Collapses reads to unique nucleotide sequences with a per-sample count vector, so annotation runs on uniques and the count matrix becomes an artifact every later node reads instead of recomputing. |
-| [`04-annotate`](04-annotate/) | Runs `abstar` against the bundled OGRDB germlines and emits AIRR Rearrangement records with V/D/J calls and ties, junction, IMGT regions, productivity and frame. |
+| [`04-annotate`](04-annotate/) | In `vdj` mode, runs `abstar` against the bundled OGRDB germlines and emits AIRR Rearrangement records with V/D/J calls and ties, junction, IMGT regions, productivity and frame. In `cdr3` mode, cuts the CDR3 out by its flanking FR3 cysteine and FR4 motif, consults no germline, and leaves every germline-derived field empty. |
 | [`05-clonotype`](05-clonotype/) | Groups annotated uniques into clonotypes by the definition node 01 fixed, picks a deterministic representative, and measures per-sample diversity. |
 | [`06-enrichment`](06-enrichment/) | Computes smoothed frequency ratios, the one-sided Fisher target-versus-control contrast with BH correction, and replicate concordance — and records which of those this campaign supports. |
-| [`07-rank-and-export`](07-rank-and-export/) | Ranks on the evidence available and writes the shortlist in workflow-039's panel schema, carrying the evidence columns through. |
+| [`07-rank-and-export`](07-rank-and-export/) | Ranks on the evidence available and writes the shortlist in workflow-039's panel schema, carrying the evidence columns through. Exports no panel row in `cdr3` mode, because a CDR3 segment is not an expressible construct. |
 | [`08-report`](08-report/) | One self-contained HTML report: the specificity declaration first, then the shortlist, the contrast, enrichment trajectories, diversity collapse and read QC. |
 
 ```
@@ -128,6 +136,48 @@ than documented:
 The image must still carry OGRDB's citation request. pRESTO, Change-O and `immvoke` are all
 AGPL-3.0 and are not used; MiXCR is academic-use-only and is excluded.
 
+## Two ways to get a CDR3
+
+`annotation_mode` picks one, node 01 records it, and every node downstream reads it rather than
+inferring it from the shape of the data.
+
+**`vdj`** — the default, and the one that produces something you can express. abstar assigns V,
+D and J against a germline database and reports an IMGT CDR3 with its framework context. It
+needs reads that span the variable domain, and a germline database for the library's species.
+
+**`cdr3`** — the CDR3 is cut out of the read by its flanking motifs, and no germline is consulted
+at all. The 3' anchor is the J-region FR4 motif (`W-G-x-G` for heavy chains, `F-G-x-G` for
+light); the 5' anchor is the conserved second cysteine of FR3. Six frames are translated, a
+segment containing a stop codon is the wrong frame, and two equally well anchored segments is
+ambiguity that gets refused rather than resolved by picking one.
+
+This mode exists because of a survey, not a hunch. Every public antibody display campaign
+checked for this workflow was rejected by `vdj` mode, and for reasons that will recur:
+
+| Campaign | Why `vdj` mode cannot run it | `cdr3` mode |
+|---|---|---|
+| PRJNA1507317 | *Gallus gallus* — abstar bundles no chicken germline | runs: no germline needed |
+| SRP158510 | 76–149 nt CDR3 amplicon, no FR1–FR3 to assign a V gene from | runs: the amplicon reaches the FR3 cysteine |
+| PRJEB90877 | camelid VHH — no camelid germline | runs: no germline needed |
+
+**What it costs.** Everything germline-derived: no V or J gene, no productivity call, no
+variable-domain sequence, and therefore nothing node 07 can export as a panel — a CDR3 segment
+has no framework and nobody can express one. `panel.csv` is written with its header and no rows,
+and the reason travels in `panel_withheld_reason` and in the report. What survives is what the
+pipeline is actually for: which CDR3s rose round over round, with the same statistics behind
+them — Fisher, BH, replicate concordance — and a shortlist of CDR3s to go and find in the
+library rather than constructs to order.
+
+**The honesty boundary that matters most.** A CDR3 whose 5' end was fixed by the conserved
+cysteine is an IMGT CDR3. One whose read simply began inside the CDR3 is bounded by the
+amplification primer, and is *not* — it is comparable with the other samples of the same
+campaign, because they share that primer, and with nothing else. The two are counted and
+labelled separately, and `cdr3_anchor` (`cys_trp`, `frame_start` or `mixed`) rides on every
+annotation, clonotype and ranked row so the distinction cannot be lost in transit.
+
+**On licensing, this mode is the stronger position**, not a compromise: it reads no germline
+database at all, so the OGRDB/IMGT boundary below is not merely enforced but moot.
+
 ## Outputs
 
 | File | From | What it is |
@@ -135,11 +185,11 @@ AGPL-3.0 and are not used; MiXCR is academic-use-only and is excluded.
 | `campaign.json` | 01 | The campaign's facts: rounds, arms, replicates, library format, loci, clonotype definition, and `specificity_evidence`. |
 | `qc.json`, `qc_summary.csv`, `qc/` | 02 | Per-sample read counts, merge rates, lengths, and the QC-passed reads. |
 | `counts.tsv`, `unique_sequences.fasta`, `derep.json` | 03 | The count matrix and the uniques that get annotated. |
-| `annotations.tsv`, `annotation_summary.json`, `annotation_failures.csv` | 04 | AIRR records, minus constant-region fields; and what failed to annotate. |
+| `annotations.tsv`, `annotation_summary.json`, `annotation_failures.csv` | 04 | AIRR records, minus constant-region fields; and what failed to annotate. In `cdr3` mode: the extracted CDR3s with their 5' anchoring, and what failed extraction with the reason. |
 | `clonotypes.tsv`, `clonotype_counts.tsv`, `diversity.csv` | 05 | Clonotypes with representatives, their per-sample counts, and per-sample diversity. |
 | `enrichment.tsv`, `enrichment_summary.json` | 06 | Per-clonotype enrichment, contrast p/q, concordance, and the count-floor verdict with its reason. |
 | `ranked_clonotypes.tsv` | 07 | Every clonotype, ranked, with the evidence behind its position. |
-| `panel.csv` | 07 | The shortlist in workflow-039's schema: `clone_id,vh,vl` plus carried-through evidence columns. |
+| `panel.csv` | 07 | The shortlist in workflow-039's schema: `clone_id,vh,vl` plus carried-through evidence columns. Header only in `cdr3` mode, with `panel_withheld_reason` saying why. |
 | `report.html` | 08 | The self-contained report. |
 
 Nothing is dropped silently anywhere. Reads lost at QC, sequences that failed annotation,
@@ -155,7 +205,10 @@ Defaults are in [`global_params.json`](global_params.json); every one is documen
 |---|---|---|
 | `library_format` | `vhh` | `vhh`, `scfv` or `fab`. Decides whether pairing is even possible. |
 | `loci` | `IGH` | `IGH` for VHH, `IGH,IGK,IGL` for scFv/Fab. TR loci are refused. |
-| `clonotype_definition` | `cdr3_aa_vj` | Identical CDR3 plus same V and J, or CDR3 alone. |
+| `clonotype_definition` | `cdr3_aa_vj` | Identical CDR3 plus same V and J, or CDR3 alone. Narrowed to `cdr3_aa` automatically in `cdr3` mode, since no V or J is assigned. |
+| `annotation_mode` | `vdj` | `vdj` assigns V(D)J against a germline database; `cdr3` cuts the CDR3 out by its motifs and consults none. See below. |
+| `cdr3_min_read_length` | `40` | The post-QC length floor in `cdr3` mode, replacing `min_length`. A CDR3 amplicon is shorter than a variable domain by design. |
+| `cdr3_min_length` / `cdr3_max_length` | `5` / `40` | Bounds on an accepted CDR3, in amino acids. The maximum also bounds the backward search for the 5' cysteine. |
 | `min_count` | `5` | The count floor. Below it a clonotype keeps its row but is never ranked. |
 | `min_merge_rate` | `0.5` | A paired sample below this **fails the run**, because its frequencies are not comparable with the other rounds'. |
 | `fdr_alpha` | `0.05` | BH level for the target-versus-control contrast. |
@@ -171,8 +224,16 @@ Defaults are in [`global_params.json`](global_params.json); every one is documen
   invent a partner and does not claim to have found one.
 - **No lineage or SHM analysis.** Synthetic libraries do not somatically hypermutate during
   panning; it would be theatre here.
-- **Dereplication holds every unique sequence in memory.** Accepted by design; not measured
-  above ~32,000 read pairs.
+- **Dereplication holds every unique sequence in memory.** Accepted by design. Measured at
+  0.66–0.72 KB per unique sequence, which is ~3.3 GB at 5M uniques and ~13 GB at 20M — above
+  the 8 GB declared in `apps/applications.json`. Real campaigns are 1–40M reads.
+- **`cdr3` mode cannot assign a locus when more than one is declared.** A CDR3 cut out by its
+  FR4 motif does not say which locus it came from. `locus` is filled only when the campaign
+  declares exactly one, and `chain` is then `unknown` rather than guessed — the matched motif
+  is recorded instead, which is weaker evidence and is never written into `locus`.
+- **`cdr3` mode merges clones that share a CDR3.** Grouping is on CDR3 alone, so two clones with
+  the same CDR3 and different V genes are one clonotype. In `vdj` mode the default definition
+  keeps them apart.
 
 ## Design doc
 
