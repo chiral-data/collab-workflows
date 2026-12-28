@@ -435,6 +435,22 @@ Taken from workflow-037 and -038, which are the current house style:
    remaining bounds are not calibrated for VHH. Nanobody rows are flagged
    `thresholds_not_calibrated` rather than silently compared.
 
+10. **The image has to be rebuilt, and the tag does not say so.** The permission and `HOME`
+    layers that make `antibody-triage:2026_11_11` usable by a non-root UID were added after
+    the image was built on 2026-11-24 and after Gate A ran in it. The tag is deliberately
+    unchanged, following 038's fix for the same defect, so a rebuild replaces the image in
+    place -- which also means a host holding the old layer under that tag has an image that
+    will still fail under Silva, and a `docker pull` or `--no-cache` rebuild is what fixes it.
+    Gate A should be re-run in the rebuilt image before this branch is called done; the
+    build-time non-root check makes the failure loud, but it is a check nobody has yet seen
+    run.
+
+11. **Seven `job.toml` files declare no `[resources]` block.** workflow-040 declares
+    `gpu = "none"` on every CPU node and 038 declares its GPU requirement the same way. This
+    workflow predates that convention and says nothing, so a CPU-only workflow never states
+    that it is CPU-only where the scheduler reads it. The README and this document both say
+    it; the job configs do not.
+
 ## Defect classes this workflow must not repeat
 
 Numbered so `tests/fixtures.json` can `pin` a case to the class it exists for. Every one of
@@ -746,6 +762,32 @@ the four above — a value nothing measured presented as a measurement:
   `embed_json` now escapes the markup characters and the two JavaScript line terminators, and
   `escape` covers the apostrophe as well as the quote.
 
+A second review pass took three more, two of them the same shape again and one in the image:
+
+- **Node 04 averaged over the chains that scored.** Right for a nanobody, which has one chain
+  and should not be penalised for it; wrong in silence for a paired clone whose light chain
+  raised inside promb, which kept an `ok` row whose `mean_peptide_content` covered the heavy
+  chain alone — and node 06 ranks on that column, as criterion 4 of the policy. Only
+  `humanness.json` recorded the failure; `humanness.csv`, which nodes 06 and 07 read, said
+  `ok`. Such a clone is now `partial` with the chain named, and node 06 reads `partial` as a
+  degraded stage rather than ignoring any status that is not `failed`.
+- **Node 06 classified none of its inputs.** Nodes 03 and 07 each carry a `classify_models`
+  for their one optional input, and node 06, which has six, carried nothing: an absent
+  `developability.csv` and a `developability.csv` that scored no clone produced the same
+  table. `classify_input` now puts each one in `absent` / `empty` / `present`,
+  `panel_summary.json` carries the map, and the pair that decides every threshold is named in
+  a `WARNING` when it is missing.
+- **The image baked its caches as root and set no `HOME`.** This is 038's issue #290 verbatim:
+  Silva runs containers as the invoking host's UID, that UID has no `/etc/passwd` entry, so
+  `HOME` resolves to `/`, and huggingface_hub writes its snapshot tree `0600` — which a
+  non-root reader cannot open, so the hub reports the cache corrupted and falls back to a
+  network that `HF_HUB_OFFLINE=1` then refuses, failing the load with a misleading
+  offline-mode error. 039's Dockerfile had neither the chmod nor the `HOME` override. Both are
+  in, and the last `RUN` now opens every weight and database as UID 65534 so the build fails
+  rather than Silva failing at run time. **The image has to be rebuilt for any of this to be
+  true of it**; the tag is unchanged, so the recorded Gate A run was made in an image that
+  predates these layers.
+
 A fifth finding was mine rather than the code's, and is recorded in `tests/README.md`
 because a check that fails for the wrong reason is worth little more than one that passes
 for the wrong reason (§D4): the caveat check first looked for node 06's wording from
@@ -757,10 +799,10 @@ logic — CDR/anchor derivation from the border tables, liability motif scanning
 unpaired-cysteine rule and position reporting), hydrophobicity normalization to [1,2], the
 charge table, PSH/PPC/PNC summation on a hand-built synthetic geometry with a known answer,
 salt-bridge detection, flag boundary conditions at every Table 2 threshold, and panel ranking
-order. Run with `python3 -I tests/unit_checks.py`, which reports them as the fifteen units
+order. Run with `python3 -I tests/unit_checks.py`, which reports them as the eighteen units
 `fixtures.json` names and reads that list out of the file rather than restating it.
 
-Those 127 checks are necessary and they are **not a gate**, for a reason worth stating plainly:
+Those 141 checks are necessary and they are **not a gate**, for a reason worth stating plainly:
 they build residues in memory and call node 03's own functions on them, so they share every
 assumption with the code under test (§D11). Not one of them would notice a wrong file format,
 a mis-staged input, or a model whose residues were renumbered on the way in. Moving them under

@@ -27,7 +27,7 @@
     "must contain -- or 'expect_ok': true for the counter-cases, because a guard that refuses",
     "everything passes every refusal test (§D5)."
   ],
-  "_unit_comment": "No input file, only the node code and the suite. These 127 checks live in tests/unit_checks.py, grouped into the units named below; the file reads this list out of this one rather than restating it, so a check that drifts out of every unit is reported instead of being lost. They are necessary and they are NOT a gate: they call the nodes' own functions on in-memory residues, so they share every assumption with the code under test (§D11).",
+  "_unit_comment": "No input file, only the node code and the suite. These 141 checks live in tests/unit_checks.py, grouped into the units named below; the file reads this list out of this one rather than restating it, so a check that drifts out of every unit is reported instead of being lost. They are necessary and they are NOT a gate: they call the nodes' own functions on in-memory residues, so they share every assumption with the code under test (§D11).",
   "unit": [
     {
       "name": "cdr-and-anchor-borders-come-from-the-tables",
@@ -162,6 +162,42 @@
       "expect": [
         {
           "check": "unit_a_blank_is_not_a_measured_zero"
+        }
+      ]
+    },
+    {
+      "name": "a-mean-says-which-chains-it-covers",
+      "tier": "host",
+      "evidence": "Measured on node 04's chain_coverage(): a paired clone with both chains scored and a nanobody with its one chain are both ok, while a paired clone missing a chain is partial with the failed chain and the covered chain named in the reason.",
+      "why": "The divisor is the number of chains that scored, which is right for a nanobody and was wrong in silence for a paired clone whose light chain raised: the row read ok while mean_peptide_content covered the heavy chain alone, and node 06 ranks on that column (criterion 4). Only humanness.json recorded the failure; humanness.csv, which nodes 06 and 07 read, said ok (D3).",
+      "pins": "\u00a7D3",
+      "expect": [
+        {
+          "check": "unit_a_mean_says_which_chains_it_covers"
+        }
+      ]
+    },
+    {
+      "name": "which-inputs-arrived-is-recorded-not-inferred",
+      "tier": "host",
+      "evidence": "Measured on node 06's classify_input(): absent, empty and present are three distinct states over a missing file, a header with no rows and a file with rows.",
+      "why": "Nodes 03 and 07 each carry a classify_models for exactly this and node 06 carried nothing, so an absent developability.csv and a developability.csv that scored no clone produced the same table -- and that table asserted zero flags for every clone in the panel. Surviving a missing input is this node's documented job; surviving it silently is how a staging failure reads as a clean panel (D1, D3).",
+      "pins": "\u00a7D3",
+      "expect": [
+        {
+          "check": "unit_which_inputs_arrived_is_recorded"
+        }
+      ]
+    },
+    {
+      "name": "a-partial-stage-is-not-a-clean-stage",
+      "tier": "host",
+      "evidence": "Measured on node 06's clone_status(): a partial humanness stage and a failed modelling stage both make the clone partial, a failed annotation makes it failed whatever else says, and a stage that reported nothing is not a degraded stage.",
+      "why": "Node 06 read only 'failed' when deciding a clone's status, so node 04's new 'partial' -- a clone whose means cover fewer chains than it has -- would have arrived as an ok row carrying a number over half the clone. A status the producer sets and the consumer does not read is the same defect as a fact the consumer re-derives (D3).",
+      "pins": "\u00a7D3",
+      "expect": [
+        {
+          "check": "unit_a_partial_stage_is_not_a_clean_stage"
         }
       ]
     },

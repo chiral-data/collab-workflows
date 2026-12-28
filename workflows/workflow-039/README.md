@@ -16,8 +16,8 @@ tags: [antibody-engineering, developability, antibody-numbering, structure-predi
 # Workflow 039: Antibody Developability Triage
 
 > **Status: Gate A is met in the image, on all seven nodes. Gate B has not been started.**
-> All seven nodes are written, unit-tested (`python3 -I tests/unit_checks.py`, 127 checks in
-> 15 units), and **now run inside the image** — `antibody-triage:2026_11_11`, 4.59 GB, every
+> All seven nodes are written, unit-tested (`python3 -I tests/unit_checks.py`, 141 checks in
+> 18 units), and **now run inside the image** — `antibody-triage:2026_11_11`, 4.59 GB, every
 > weight baked, ANARCI numbering a known VH at build time — each through its own `run.sh`
 > with `--network none`. The most recent judged run is **22 cases, 105 checks, 0 FAIL, 0 gap,
 > 39 of 39 passing checks falsified, 7 of 7 nodes exercised, nothing blocked**. Node 03's
@@ -236,6 +236,11 @@ prediction is performed, because no open, commercially usable class-II predictor
 score is also germline-biased: an unusual-but-fine clone scores worse than a common-but-mediocre
 one. This node needs no structure, so it still produces output for clones whose modelling failed.
 
+A clone whose chains did not all score is `partial`, not `ok`, and the reason names the chain.
+The mean divides by the number of chains that scored — right for a nanobody, and until this was
+fixed wrong in silence for a paired clone whose light chain raised, whose row read `ok` while
+every mean in it covered the heavy chain alone.
+
 **Outputs:** `humanness.csv`, `humanness.json`, `peptide_detail.csv`
 
 ### Node 05: Mutation Scan
@@ -289,6 +294,12 @@ clone and both figures when the two sources disagree.** The flag case is the one
 the colours are what a reader looks at, so a clone whose `flag_psh_cdr_vicinity` reads `red`
 can sit at the top of the shortlist if `n_red` says zero. It does, measurably, and the log now
 says so.
+
+**Which inputs arrived is recorded.** Each optional input is classified `absent`, `empty` or
+`present`, the three-state map is written into `panel_summary.json`, and an absent
+`developability.csv` or `flags.csv` — the pair that decides every threshold — is named in a
+`WARNING`. Surviving a missing input is this node's job; surviving it silently is how a staging
+failure reads as a clean panel.
 
 **A blank is not a zero.** Where nothing measured a clone — no `flags.csv` row, or a row left
 blank because the clone was never scored — the flag counts in `ranked_panel.csv` stay empty
@@ -512,7 +523,7 @@ ranking order:
 python3 -I workflows/workflow-039/tests/unit_checks.py
 ```
 
-127 checks, no third-party imports. They catch the arithmetic and the boundary conditions, which
+141 checks, no third-party imports. They catch the arithmetic and the boundary conditions, which
 is where a reimplementation of someone else's published metric goes wrong quietly.
 
 They are **not a gate**, and the reason is worth being direct about: they build residues in
@@ -571,6 +582,16 @@ about whether any number is the number TAP defines, which is Gate B's job and un
   [the MHC-II hole](antibody_triage_pipeline.md#the-mhc-ii-hole) and on BioPhi's OASis.
 - **Image:** conda base (OpenMM, pdbfixer and ANARCI are conda-first upstream), Python 3.11,
   Torch CPU wheels. **Built, 2026-11-24: `antibody-triage:2026_11_11`, 4.59 GB.**
+- **Runs as a non-root UID.** Silva runs containers as the invoking host's UID so that
+  bind-mounted outputs stay owned by the user, and that UID has no `/etc/passwd` entry, so
+  `HOME` resolves to `/`. Everything baked here is therefore made readable to any UID, the
+  caches huggingface_hub writes at run time are writable, and `HOME`, `XDG_CACHE_HOME` and
+  `TMPDIR` point at `/tmp`. The last `RUN` in the Dockerfile opens every weight and database
+  as UID 65534 and fails the build if any of it is root-only — 038 shipped without that check
+  and could not run under Silva at all (issue #290). **The image must be rebuilt for this:
+  the tag is unchanged, and `antibody-triage:2026_11_11` as built on 2026-11-24 predates the
+  permission layers, so the recorded Gate A run was made in an image a non-root UID could not
+  necessarily have run.**
 
 ### Resolved versions
 

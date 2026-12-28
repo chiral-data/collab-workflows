@@ -668,6 +668,90 @@ def test_missing_models(dev, report):
 # ------------------------------------------------------ node 07: what reaches the page
 
 
+def test_humanness_coverage(humanness):
+    print("\n== node 04: a mean says which chains it covers ==")
+
+    # The divisor is the number of chains that SCORED. Right for a nanobody; wrong in silence
+    # for a paired clone whose light chain raised, whose row read ok with a VH-only mean.
+    begin_unit("unit_a_mean_says_which_chains_it_covers")
+
+    check(
+        "a paired clone with both chains scored is ok",
+        humanness.chain_coverage(["VH", "VL"], {"VH": 0.9, "VL": 0.8}),
+        ("ok", ""),
+    )
+    check(
+        "a nanobody with its one chain scored is ok, not partial",
+        humanness.chain_coverage(["VH"], {"VH": 0.9}),
+        ("ok", ""),
+    )
+    status, reason = humanness.chain_coverage(["VH", "VL"], {"VH": 0.9})
+    check("a paired clone missing a chain is partial", status, "partial")
+    check("and the reason names the chain that failed", "VL" in reason, True)
+    check("and says what the mean does cover", "covers VH only" in reason, True)
+
+
+def test_rank_input_states(rank):
+    print("\n== node 06: which inputs arrived ==")
+
+    # Nodes 03 and 07 each classify their models directory; node 06 classified nothing, so an
+    # absent developability.csv and one that scored no clone produced the same table.
+    begin_unit("unit_which_inputs_arrived_is_recorded")
+
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        absent = os.path.join(tmp, "nothing.csv")
+        empty = os.path.join(tmp, "empty.csv")
+        present = os.path.join(tmp, "present.csv")
+        with open(empty, "w") as handle:
+            handle.write("clone_id,n_red\n")
+        with open(present, "w") as handle:
+            handle.write("clone_id,n_red\nclone_01,0\n")
+
+        check("a file that never arrived is absent", rank.classify_input(absent), "absent")
+        check("a header with no rows is empty", rank.classify_input(empty), "empty")
+        check("a file with rows is present", rank.classify_input(present), "present")
+        check(
+            "the three states have three different names",
+            len({rank.classify_input(p) for p in (absent, empty, present)}),
+            3,
+        )
+
+    # Node 04 can report a clone as partial, and reading only "failed" here turned that into
+    # an ok row carrying a mean over half the clone.
+    begin_unit("unit_a_partial_stage_is_not_a_clean_stage")
+
+    every_stage_ok = {"annotate": "ok", "model": "ok", "developability": "ok",
+                      "humanness": "ok"}
+    check(
+        "every stage ok is an ok clone",
+        rank.clone_status(every_stage_ok),
+        ("ok", []),
+    )
+    check(
+        "a partial humanness stage makes the clone partial, not ok",
+        rank.clone_status({**every_stage_ok, "humanness": "partial"}),
+        ("partial", ["humanness"]),
+    )
+    check(
+        "a failed modelling stage makes the clone partial",
+        rank.clone_status({**every_stage_ok, "model": "failed"}),
+        ("partial", ["model"]),
+    )
+    check(
+        "a failed annotation makes the clone failed, whatever else says",
+        rank.clone_status({**every_stage_ok, "annotate": "failed", "model": "failed"})[0],
+        "failed",
+    )
+    check(
+        "a stage that reported nothing is not a degraded stage",
+        rank.clone_status({"annotate": "ok", "model": "", "developability": "",
+                           "humanness": ""}),
+        ("ok", []),
+    )
+
+
 def test_report_escaping(report):
     print("\n== node 07: nothing from the panel reaches the page unescaped ==")
 
@@ -705,6 +789,7 @@ def main():
     dev = load("03-developability", "wf039_developability")
     scan = load("05-mutate-scan", "wf039_scan")
     rank = load("06-rank", "wf039_rank")
+    humanness = load("04-humanness", "wf039_humanness")
     report = load("07-report", "wf039_report")
 
     test_annotate(annotate)
@@ -712,6 +797,8 @@ def main():
     test_mutate_scan(scan)
     test_rank(rank)
     test_missing_models(dev, report)
+    test_humanness_coverage(humanness)
+    test_rank_input_states(rank)
     test_report_escaping(report)
 
     # The unit names fixtures.json expects. A name here with no unit is a check that was

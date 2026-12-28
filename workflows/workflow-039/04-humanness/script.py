@@ -18,6 +18,11 @@ NetMHCIIpan is academic-use-only and mhcflurry is class I. See "the MHC-II hole"
 pipeline doc. Treating a humanness score as an immunogenicity prediction is the single most
 likely way to misread this node's output.
 
+A mean says which chains it covers. The divisor is the number of chains that scored, which is
+right for a nanobody and was wrong in silence for a paired clone whose light chain raised: the
+row read `ok` while `mean_peptide_content` covered the heavy chain alone, and node 06 ranks on
+that column. Such a clone is now `partial`, with the chain named in `reason`.
+
 This node depends on node 01 and not on node 02, deliberately: it still produces a score for
 clones whose structure prediction failed.
 
@@ -60,6 +65,24 @@ def package_version(name):
         return version(name)
     except Exception:
         return "unknown"
+
+
+def chain_coverage(expected_chains, scored_chains):
+    """(status, reason) for a clone whose means cover `scored_chains` of `expected_chains`.
+
+    A free function so both outcomes can be exercised without a promb database. The mean
+    below divides by the number of chains that SCORED, which is right for a nanobody -- one
+    chain, and no penalty for it -- and was wrong in silence for a paired clone whose light
+    chain raised: the row read `ok` while every mean in it covered the heavy chain alone, and
+    node 06 ranks on that column.
+    """
+    unscored = [label for label in expected_chains if label not in scored_chains]
+    if not unscored:
+        return "ok", ""
+    return "partial", (
+        f"{', '.join(unscored)} could not be scored, so every mean in this row covers "
+        f"{', '.join(sorted(scored_chains))} only"
+    )
 
 
 def open_database(name, peptide_length):
@@ -117,6 +140,14 @@ def main():
         clone_id = record["clone_id"]
         clone_detail = {"chains": {}, "receptor_type": record.get("receptor_type")}
         chain_scores = {}
+        # What the annotation says this clone has, so the mean below can say what it covers.
+        # The divisor is the number of chains that scored, which is right for a nanobody and
+        # wrong in silence for a paired clone whose light chain failed.
+        expected_chains = [
+            label
+            for label, chain in (record.get("chains") or {}).items()
+            if (chain.get("domain_sequence") or "")
+        ]
 
         for chain_label, chain in (record.get("chains") or {}).items():
             sequence = chain.get("domain_sequence") or ""
@@ -208,7 +239,13 @@ def main():
 
         heavy = clone_detail["chains"].get("VH", {})
         light = clone_detail["chains"].get("VL", {})
-        # Mean over the chains present, so a nanobody is not penalised for having one.
+        # Mean over the chains that SCORED, which is right for a nanobody -- it has one chain
+        # and should not be penalised for it -- and was wrong in silence for a paired clone
+        # whose light chain raised: the row read `ok`, the mean covered the heavy chain
+        # alone, and node 06 ranks on that column. The clone is now marked partial and the
+        # reason names the chain, so a mean over fewer chains than the clone has says so.
+        status, status_reason = chain_coverage(expected_chains, chain_scores)
+        unscored = status == "partial"
         mean_content = sum(chain_scores.values()) / len(chain_scores)
         identities = [
             chain.get("v_identity")
@@ -224,6 +261,10 @@ def main():
             }
         )
 
+        clone_detail["chains_expected"] = expected_chains
+        clone_detail["chains_scored"] = sorted(chain_scores)
+        clone_detail["mean_covers_every_chain"] = not unscored
+        clone_detail["status"] = status
         clone_detail["mean_peptide_content"] = round(mean_content, 4)
         clone_detail["mean_v_identity"] = (
             round(mean_v_identity, 4) if mean_v_identity is not None else None
@@ -254,14 +295,15 @@ def main():
                     chain.get("n_non_human_peptides", 0)
                     for chain in clone_detail["chains"].values()
                 ),
-                "status": "ok",
-                "reason": "",
+                "status": status,
+                "reason": status_reason,
             }
         )
         print(
             f"  {clone_id}: peptide content {mean_content:.3f}, V identity "
             f"{f'{mean_v_identity:.3f}' if mean_v_identity is not None else 'n/a'}, "
-            f"species {','.join(species) or '?'}",
+            f"species {','.join(species) or '?'}"
+            + (f" — PARTIAL, over {'/'.join(sorted(chain_scores))} only" if unscored else ""),
             flush=True,
         )
 
@@ -327,6 +369,16 @@ def main():
     if not detail:
         fail("No clone could be scored for humanness. See humanness.csv for the reasons.")
 
+    partial = [row["clone_id"] for row in rows if row.get("status") == "partial"]
+    if partial:
+        warn(
+            f"{len(partial)} clone(s) scored on fewer chains than they have, so their means "
+            "cover part of the clone: "
+            + ", ".join(partial[:8])
+            + (" ..." if len(partial) > 8 else "")
+            + ". The reason column names the chain, and node 06 carries the partial status "
+            "through to ranked_panel.csv."
+        )
     print(
         f"Scored {len(detail)} clone(s); {len(peptide_rows)} non-human peptide(s) recorded",
         flush=True,

@@ -24,6 +24,12 @@ should never be the one they had no way of knowing was chosen. The flag case mat
 the colours are what a reader looks at, so a clone whose `flag_psh_cdr_vicinity` reads
 `red` can sit at the top of the shortlist if `n_red` says zero.
 
+Which inputs arrived is recorded, not inferred: `classify_input` puts each one in `absent`,
+`empty` or `present`, `panel_summary.json` carries the three-state map, and an absent
+`developability.csv` or `flags.csv` -- the pair that decides every threshold -- is called out
+by name, because surviving a missing input is this node's job while surviving it silently is
+how a staging failure reads as a clean panel.
+
 A blank is not a zero. Where nothing measured a clone -- no flags.csv row, or a row left
 blank because the clone was never scored -- the flag counts stay empty rather than summing
 five absent colour columns to 0, `clean_clones` lists only clones whose three risk counts
@@ -61,11 +67,35 @@ def warn(message):
     print(f"WARNING: {message}", flush=True)
 
 
-def read_csv(path, label, required=True):
+def classify_input(path):
+    """Which of three states an optional input is in, recorded rather than inferred.
+
+    Nodes 03 and 07 each carry a `classify_models` for exactly this and node 06 carried
+    nothing: an absent developability.csv and a developability.csv that scored no clone
+    produced the same table, and that table asserted zero flags for every clone. Surviving
+    a missing input is this node's documented job -- every clone that entered the panel
+    leaves it -- but surviving it silently is how a staging failure reads as a clean panel.
+    The state is returned and written into panel_summary.json so the report can say which
+    of the three happened (CLAUDE.md: record which path was taken).
+    """
     if not os.path.exists(path):
+        return "absent"
+    with open(path, newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    return "present" if rows else "empty"
+
+
+def read_csv(path, label, required=True, states=None):
+    state = classify_input(path)
+    if states is not None:
+        states[label] = state
+    if state == "absent":
         if required:
             fail(f"{label} not found: {path}. The upstream node must run first.")
-        warn(f"{label} not found ({path}); continuing without it.")
+        warn(
+            f"{label} not found ({path}); continuing without it. Every column it would have "
+            "supplied stays blank rather than zero."
+        )
         return []
     with open(path, newline="") as handle:
         return list(csv.DictReader(handle))
@@ -114,6 +144,20 @@ def measured_zero(value):
     one).
     """
     return to_int(value, None) == 0
+
+
+def clone_status(statuses):
+    """'failed', 'partial' or 'ok' from each upstream stage's own status.
+
+    At module level so the unit tests exercise this and not a restatement of it. A stage that
+    half-ran is not a stage that ran: node 04 reports `partial` for a clone whose means cover
+    fewer chains than the clone has, and reading only `failed` here turned that into an `ok`
+    row carrying a number that covered half the clone.
+    """
+    degraded = [stage for stage, state in statuses.items() if state in ("failed", "partial")]
+    if statuses.get("annotate") == "failed":
+        return "failed", degraded
+    return ("partial" if degraded else "ok"), degraded
 
 
 def main_sort_key(row):
@@ -179,17 +223,48 @@ def main():
     if top_n < 1:
         fail(f"top_n must be at least 1, got {top_n}")
 
-    annotations = index_by_clone(read_csv("./inputs/annotations.csv", "annotations.csv"))
+    states = {}
+    annotations = index_by_clone(
+        read_csv("./inputs/annotations.csv", "annotations.csv", states=states)
+    )
     developability = index_by_clone(
-        read_csv("./inputs/developability.csv", "developability.csv", required=False)
+        read_csv("./inputs/developability.csv", "developability.csv", required=False,
+                 states=states)
     )
-    flags = index_by_clone(read_csv("./inputs/flags.csv", "flags.csv", required=False))
-    humanness = index_by_clone(read_csv("./inputs/humanness.csv", "humanness.csv", required=False))
+    flags = index_by_clone(
+        read_csv("./inputs/flags.csv", "flags.csv", required=False, states=states)
+    )
+    humanness = index_by_clone(
+        read_csv("./inputs/humanness.csv", "humanness.csv", required=False, states=states)
+    )
     models = index_by_clone(
-        read_csv("./inputs/model_summary.csv", "model_summary.csv", required=False)
+        read_csv("./inputs/model_summary.csv", "model_summary.csv", required=False,
+                 states=states)
     )
-    liabilities = read_csv("./inputs/liabilities.csv", "liabilities.csv", required=False)
-    proposals = read_csv("./inputs/proposals.csv", "proposals.csv", required=False)
+    liabilities = read_csv("./inputs/liabilities.csv", "liabilities.csv", required=False,
+                           states=states)
+    proposals = read_csv("./inputs/proposals.csv", "proposals.csv", required=False,
+                         states=states)
+
+    # Said once, in one place, rather than left to be inferred from a table of blanks.
+    print(
+        "Inputs: "
+        + ", ".join(f"{name} {state}" for name, state in sorted(states.items())),
+        flush=True,
+    )
+    scoring_absent = [
+        name
+        for name in ("developability.csv", "flags.csv")
+        if states.get(name) == "absent"
+    ]
+    if scoring_absent:
+        warn(
+            f"{' and '.join(scoring_absent)} never reached this node, so no clone in this "
+            "panel has been judged against any threshold. The flag columns and the "
+            "clean-clone list are empty for that reason and not because the panel is clean. "
+            "Node 02 declares 'models' and node 03 declares these two as outputs; if node 03 "
+            "ran, this is a staging failure rather than an absence of metrics."
+        )
 
     if not annotations:
         fail("annotations.csv contains no rows; node 01 must run first.")
@@ -225,7 +300,7 @@ def main():
             "developability": metrics.get("status", ""),
             "humanness": human.get("status", ""),
         }
-        failed_stages = [stage for stage, state in statuses.items() if state == "failed"]
+        status, failed_stages = clone_status(statuses)
         reasons = [
             f"{stage}: {source.get('reason')}"
             for stage, source in (
@@ -234,15 +309,8 @@ def main():
                 ("developability", metrics),
                 ("humanness", human),
             )
-            if source.get("status") == "failed" and source.get("reason")
+            if source.get("status") in ("failed", "partial") and source.get("reason")
         ]
-
-        if annotation.get("status") == "failed":
-            status = "failed"
-        elif failed_stages:
-            status = "partial"
-        else:
-            status = "ok"
 
         flag_values = [flag_row.get(column, "") for column in FLAG_COLUMNS]
         colour_red = sum(1 for value in flag_values if value == "red")
@@ -384,6 +452,7 @@ def main():
 
     summary = {
         "top_n": top_n,
+        "inputs_state": states,
         "n_clones": len(rows),
         "n_scorable": len(scorable),
         "n_failed": sum(1 for row in rows if row["status"] == "failed"),
