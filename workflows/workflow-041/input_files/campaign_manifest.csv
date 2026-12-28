@@ -1,0 +1,14 @@
+round,arm,replicate,r1,r2
+0,naive,1,r0_naive_1_R1.fastq.gz,r0_naive_1_R2.fastq.gz
+1,target,1,r1_target_1_R1.fastq.gz,r1_target_1_R2.fastq.gz
+1,target,2,r1_target_2_R1.fastq.gz,r1_target_2_R2.fastq.gz
+1,control,1,r1_control_1_R1.fastq.gz,r1_control_1_R2.fastq.gz
+1,control,2,r1_control_2_R1.fastq.gz,r1_control_2_R2.fastq.gz
+2,target,1,r2_target_1_R1.fastq.gz,r2_target_1_R2.fastq.gz
+2,target,2,r2_target_2_R1.fastq.gz,r2_target_2_R2.fastq.gz
+2,control,1,r2_control_1_R1.fastq.gz,r2_control_1_R2.fastq.gz
+2,control,2,r2_control_2_R1.fastq.gz,r2_control_2_R2.fastq.gz
+3,target,1,r3_target_1_R1.fastq.gz,r3_target_1_R2.fastq.gz
+3,target,2,r3_target_2_R1.fastq.gz,r3_target_2_R2.fastq.gz
+3,control,1,r3_control_1_R1.fastq.gz,r3_control_1_R2.fastq.gz
+3,control,2,r3_control_2_R1.fastq.gz,r3_control_2_R2.fastq.gz

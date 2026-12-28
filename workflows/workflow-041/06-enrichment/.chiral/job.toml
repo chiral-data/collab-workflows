@@ -1,0 +1,23 @@
+name = "Enrichment"
+description = "Compute smoothed frequency ratios against round 0, the one-sided Fisher exact target-versus-control contrast with Benjamini-Hochberg correction, and replicate concordance — and record which of those signals this campaign actually supports"
+inputs = ["campaign.json", "clonotypes.tsv", "clonotype_counts.tsv"]
+outputs = [
+  "enrichment.tsv",
+  "enrichment_summary.json",
+]
+
+[container]
+image = "display-repertoire:2026_12_24"
+
+[scripts]
+run = "run.sh"
+
+[params.min_count]
+type = "integer"
+default = 5
+hint = "Count floor: a clonotype whose largest count in any single sample is below this keeps its row but is never ranked, because a ratio built on single-digit counts is noise"
+
+[params.fdr_alpha]
+type = "number"
+default = 0.05
+hint = "Benjamini-Hochberg FDR level for the target-versus-control contrast"

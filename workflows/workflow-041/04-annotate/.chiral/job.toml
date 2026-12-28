@@ -1,0 +1,34 @@
+name = "Annotate"
+description = "Run abstar over the unique sequences against the bundled OGRDB germlines and emit AIRR Rearrangement records with V/D/J calls and ties, junction, IMGT regions, productivity and frame. Constant-region columns are dropped and a constant-region match fails the node"
+inputs = ["campaign.json", "unique_sequences.fasta"]
+outputs = [
+  "annotations.tsv",
+  "annotation_summary.json",
+  "annotation_failures.csv",
+]
+
+[container]
+image = "display-repertoire:2026_12_24"
+
+[scripts]
+run = "run.sh"
+
+[params.max_constant_fraction]
+type = "number"
+default = 0.01
+hint = "Fail the node if more than this fraction of annotated sequences match a constant-region allele. A display construct has no constant region, so exceeding it means the library format is misdeclared or the reads carry vector sequence — and abstar's constant-region alleles are IMGT-sourced, which this workflow does not build on"
+
+[params.cdr3_min_length]
+type = "integer"
+default = 5
+hint = "Shortest CDR3, in amino acids, that cdr3 mode will accept. Also the minimum distance from the conserved cysteine to the FR4 motif, so it rejects an FR4 match with no room for a CDR3 in front of it"
+
+[params.cdr3_max_length]
+type = "integer"
+default = 40
+hint = "Longest CDR3, in amino acids, that cdr3 mode will accept. It also bounds the backward search for the conserved cysteine: past this distance the match is not treated as the 5' anchor, and the segment is rejected rather than trimmed into looking plausible"
+
+[params.threads]
+type = "integer"
+default = 0
+hint = "abstar worker threads. 0 lets abstar use every core it is allowed"

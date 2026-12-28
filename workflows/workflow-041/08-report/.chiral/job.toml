@@ -1,0 +1,22 @@
+name = "Report"
+description = "Render one self-contained HTML report: the specificity declaration first, then the shortlist, the target-versus-control contrast, enrichment trajectories, diversity collapse and read QC"
+inputs = [
+  "campaign.json",
+  "qc.json",
+  "qc_summary.csv",
+  "clonotype_summary.json",
+  "clonotype_counts.tsv",
+  "enrichment_summary.json",
+  "ranked_clonotypes.tsv",
+  "panel_summary.json",
+]
+outputs = [
+  "report.html",
+  "report_summary.json",
+]
+
+[container]
+image = "display-repertoire:2026_12_24"
+
+[scripts]
+run = "run.sh"

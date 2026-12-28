@@ -1,0 +1,44 @@
+name = "QC Reads"
+description = "Trim adapters and low-quality tails and merge paired reads with fastp, failing the run when a sample's merge rate collapses, and measuring whether an scFv library's merged reads actually span the VH-linker-VL construct"
+inputs = ["campaign.json"]
+outputs = [
+  "qc",
+  "qc.json",
+  "qc_summary.csv",
+]
+
+[container]
+image = "display-repertoire:2026_12_24"
+
+[scripts]
+run = "run.sh"
+
+[params.reads_dir]
+type = "string"
+default = "input_files/reads"
+hint = "Directory the manifest's read file names are resolved against for this node. Node 01 decided which file belongs to which sample; this is only where those files are mounted here"
+
+[params.min_length]
+type = "integer"
+default = 150
+hint = "Minimum post-QC read length in nucleotides. Reads shorter than this cannot carry a full variable domain"
+
+[params.cdr3_min_read_length]
+type = "integer"
+default = 40
+hint = "Minimum post-QC read length in nucleotides when annotation_mode is cdr3, replacing min_length. A CDR3 amplicon is shorter than a variable domain by design, so the vdj floor would discard every read of one and fastp would still exit 0"
+
+[params.min_merge_rate]
+type = "number"
+default = 0.5
+hint = "Fail the node if a paired-end sample's read-merge rate falls below this. A collapsed merge rate makes a round's frequencies incomparable with the other rounds', so it stops the run instead of ranking low"
+
+[params.scfv_min_merged_length]
+type = "integer"
+default = 600
+hint = "Median merged read length, in nucleotides, at or above which an scFv library's VH/VL pairing is treated as recoverable. Below it, node 07 exports single-chain rows rather than inventing a partner"
+
+[params.threads]
+type = "integer"
+default = 0
+hint = "fastp worker threads. 0 means fastp's own default"

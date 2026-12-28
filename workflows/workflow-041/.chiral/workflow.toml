@@ -1,0 +1,101 @@
+name = "Display Campaign Repertoire Analysis"
+description = "Turn FASTQ from an antibody display campaign into a ranked shortlist of clones to express: QC, dereplication, abstar annotation against OGRDB germlines or germline-free CDR3 extraction by FR4 motif, clonotyping, round-over-round enrichment with a target-versus-control specificity contrast, and a panel exported in workflow-039's format"
+
+[dependencies]
+02-qc-reads = ["01-ingest-campaign"]
+03-dereplicate = ["01-ingest-campaign", "02-qc-reads"]
+04-annotate = ["01-ingest-campaign", "03-dereplicate"]
+05-clonotype = ["01-ingest-campaign", "04-annotate"]
+06-enrichment = ["01-ingest-campaign", "05-clonotype"]
+07-rank-and-export = ["01-ingest-campaign", "05-clonotype", "06-enrichment"]
+08-report = ["02-qc-reads", "05-clonotype", "06-enrichment", "07-rank-and-export"]
+
+[params.input_file]
+type = "file"
+default = "input_files/campaign_manifest.csv"
+hint = "Campaign manifest CSV: round,arm,replicate,r1,r2 — one row per FASTQ (pair). Round 0 is the naive library and takes arm 'naive'; selected rounds take arm 'target' or 'control'"
+
+[params.reads_dir]
+type = "string"
+default = "input_files/reads"
+hint = "Directory the manifest's r1/r2 paths are resolved against"
+
+[params.library_format]
+type = "string"
+default = "vhh"
+hint = "Display library construct: vhh (single domain, the default), scfv (VH-linker-VL, pairing recovered only if merged reads span the linker) or fab (chains amplified separately, no pairing)"
+
+[params.germline_db]
+type = "string"
+default = "human"
+hint = "abstar germline database: human, macaque, balbc, c57bl6 or human+c57bl6. Only the IG V/D/J alleles are used and those are OGRDB-sourced"
+
+[params.loci]
+type = "string"
+default = "IGH"
+hint = "Comma-separated loci to annotate: IGH for a VHH library, IGH,IGK,IGL for scFv or Fab. TR loci are refused — they are IMGT-sourced and out of scope"
+
+[params.annotation_mode]
+type = "string"
+default = "vdj"
+hint = "How node 04 turns reads into CDR3s. vdj (the default) assigns V, D and J against a germline database and reports an IMGT CDR3 — it needs reads spanning the variable domain and a germline database for the library's species. cdr3 cuts the CDR3 out by its flanking FR4 motif and consults no germline, which is the only mode that runs on a short CDR3 amplicon or a species abstar has no database for; it costs every germline-derived field and exports no panel, because a CDR3 segment is not an expressible construct"
+
+[params.clonotype_definition]
+type = "string"
+default = "cdr3_aa_vj"
+hint = "How reads are grouped into clonotypes: cdr3_aa_vj (identical CDR3 amino acid sequence and the same V and J gene) or cdr3_aa (identical CDR3 amino acid sequence alone)"
+
+[params.min_count]
+type = "integer"
+default = 5
+hint = "Count floor: a clonotype whose highest count in any single sample is below this is reported in the counts table but never ranked, because a ratio built on single-digit counts is noise"
+
+[params.min_merge_rate]
+type = "number"
+default = 0.5
+hint = "Node 02 fails if a paired-end sample's read-merge rate falls below this. A collapsed merge rate makes a round's frequencies incomparable, so it stops the run instead of ranking low"
+
+[params.scfv_min_merged_length]
+type = "integer"
+default = 600
+hint = "Median merged read length, in nucleotides, at or above which an scFv library's VH/VL pairing is treated as recoverable. Below it, node 07 exports single-chain rows rather than inventing a partner"
+
+[params.fdr_alpha]
+type = "number"
+default = 0.05
+hint = "Benjamini-Hochberg FDR level for the target-versus-control Fisher exact contrast"
+
+[params.top_n]
+type = "integer"
+default = 50
+hint = "Number of clonotypes marked as the shortlist and exported as a panel. Does not truncate the full ranked table"
+
+[params.max_constant_fraction]
+type = "number"
+default = 0.01
+hint = "Fail node 04 if more than this fraction of annotated sequences match a constant-region allele. A display construct has no constant region, so exceeding it means the library format is misdeclared or the reads carry vector sequence — and abstar's constant-region alleles are IMGT-sourced, which this workflow does not build on"
+
+[params.min_length]
+type = "integer"
+default = 150
+hint = "Minimum post-QC read length in nucleotides, applied when annotation_mode is vdj. Reads shorter than this cannot carry a full variable domain. In cdr3 mode cdr3_min_read_length is used instead"
+
+[params.cdr3_min_read_length]
+type = "integer"
+default = 40
+hint = "Minimum post-QC read length in nucleotides when annotation_mode is cdr3, replacing min_length. A CDR3 amplicon is shorter than a variable domain by design, so the vdj floor would discard every read of one and fastp would still exit 0"
+
+[params.cdr3_min_length]
+type = "integer"
+default = 5
+hint = "Shortest CDR3, in amino acids, that cdr3 mode will accept. Also the minimum distance from the conserved cysteine to the FR4 motif, so it rejects an FR4 match with no room for a CDR3 in front of it"
+
+[params.cdr3_max_length]
+type = "integer"
+default = 40
+hint = "Longest CDR3, in amino acids, that cdr3 mode will accept. It also bounds the backward search for the conserved cysteine: past this distance the match is not treated as the 5' anchor, and the segment is rejected rather than trimmed into looking plausible"
+
+[params.threads]
+type = "integer"
+default = 0
+hint = "Worker threads for fastp and abstar. 0 means every core the container is allowed"

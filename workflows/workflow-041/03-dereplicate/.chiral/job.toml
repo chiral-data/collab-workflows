@@ -1,0 +1,15 @@
+name = "Dereplicate"
+description = "Collapse QC-passed reads to unique nucleotide sequences with a per-sample count vector, so annotation runs on uniques and the count matrix becomes an explicit artifact every later node reads instead of recomputing"
+inputs = ["campaign.json", "qc.json", "qc"]
+outputs = [
+  "unique_sequences.fasta",
+  "counts.tsv",
+  "derep.json",
+  "derep_summary.csv",
+]
+
+[container]
+image = "display-repertoire:2026_12_24"
+
+[scripts]
+run = "run.sh"

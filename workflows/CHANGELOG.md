@@ -5,6 +5,153 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-12-28]
+
+### Added
+
+- workflow-041: **a second annotation mode that needs no germline database.**
+  `annotation_mode = cdr3` cuts the CDR3 out of each read by its flanking motifs — the conserved
+  second cysteine of FR3 at the 5' end, the J-region FR4 motif (`W-G-x-G` heavy, `F-G-x-G`
+  light) at the 3' — over six frames, and consults no germline at all.
+  - **Why.** The three public antibody display campaigns surveyed for this workflow were all
+    rejected by `vdj` mode, and for reasons that recur rather than reasons peculiar to those
+    studies: two were species abstar bundles no database for (chicken, camelid) and one
+    sequenced a 76 nt CDR H3 amplicon with no FR1-FR3 to assign a V gene from. A pipeline that
+    cannot run on most of the data its field produces is narrower than its statistics deserve.
+  - **The honesty boundary.** A CDR3 bounded at its 5' end by the conserved cysteine is an IMGT
+    CDR3. One whose read simply began inside the CDR3 is bounded by the amplification primer and
+    is comparable within its own campaign and nowhere else. The two are counted and labelled
+    separately and `cdr3_anchor` (`cys_trp` / `frame_start` / `mixed`) rides on every
+    annotation, clonotype and ranked row. Two equally well anchored segments is ambiguity and is
+    refused, not resolved by picking one.
+  - **What the mode costs, stated rather than papered over.** No V or J gene, no productivity
+    call, no variable domain — every germline-derived column is written empty, not plausible.
+    Node 07 therefore exports **no panel rows**: a CDR3 segment has no framework and nobody can
+    express one. `panel.csv` carries its header and `panel_withheld_reason` explains it, in the
+    summary and in the report. The deliverable in that mode is a shortlist of CDR3s to find in
+    the library, not constructs to order.
+  - Node 01 settles the three consequences once and writes them down rather than letting each
+    node rediscover them: the clonotype definition narrows to `cdr3_aa` (nothing to group V and
+    J on), `pairing_recoverable` becomes `no`, `germline_consulted` becomes false. Node 05 fails
+    if `campaign.json` ever disagrees with it.
+  - Node 02's length floor is now mode-dependent. The 150 nt `vdj` floor would discard every
+    read of a 76 nt amplicon and fastp would still exit 0, so the run would reach node 04 with
+    empty FASTQs and no explanation; `cdr3_min_read_length` replaces it, and `qc.json` records
+    which floor was applied and why.
+
+### Changed
+
+- workflow-041: `memory_gb` raised from 8 to 16 in `apps/applications.json`. Dereplication holds
+  every unique sequence in memory at a measured 0.66-0.72 KB per unique, so 8 GB was already
+  below what a 20 M-unique campaign needs; 16 GB covers roughly 20-25 M. The figure is an
+  extrapolation from the per-unique cost, not an observed peak — the largest run measured is
+  1.6 M reads producing 929,482 uniques — and the long_description and both READMEs now say so,
+  including that a deep 40 M-read campaign can still exceed it.
+
+### Fixed
+
+- workflow-041: `chain_for_locus` returned `light` for **anything** that was not IGH, so an
+  empty or unrecognised locus became a light-chain claim on every ranked row. It now returns
+  `unknown`, which is what a CDR3 cut out by its FR4 motif actually tells you when the campaign
+  declared more than one locus.
+- workflow-041: the report's shortlist column was headed `Round-0 freq` while the value it
+  showed is `baseline_freq`, which node 06 falls back to the first selected round for when a
+  campaign has no naive library — the exact case the column was renamed for. Now `Baseline
+  freq`, with `enrichment_basis` saying which round it came from.
+
+### Verified
+
+- workflow-041: **the first real campaign this pipeline has analysed end to end.** The E1 arm of
+  SRP158510 — eight runs, three rounds, a `_mock` control arm, replicates at R2 and R3,
+  reconstructed from the SRA `experiment_title` field — run through all eight nodes in `cdr3`
+  mode, subsampled to 200,000 reads per sample (1.6 M total against 31 M at full depth), in 2 min
+  27 s.
+  - 929,482 uniques after dereplication; 488,214 CDR3s extracted (52.5%), 404,813
+    cysteine-anchored; 378,526 clonotypes; 13,333 above the count floor; **546 significant
+    against the mock arm** at FDR 0.05.
+  - The biology came out right, which is the part a synthetic fixture cannot check: evenness
+    falls 0.967 -> 0.922 -> 0.455 across the target arm while the mock stays at 0.989 -> 0.979
+    -> 0.971, and the top clone goes from 1.3% to 20.6% of the target arm against 2.1% of the
+    mock. That is the signature of a selection that bit.
+  - Independent corroboration of the anchoring, from outside the code: every one of the top ten
+    ranked CDR3s begins `AR`, the canonical CDR H3 start immediately after IGHV's `...YYC-AR`.
+    Nothing in `cdr3` mode knows that — there is no germline, no V gene and no framework in
+    play — so the cysteine anchor finding the right boundary is what puts those residues first.
+  - What it does not establish: the study's own hit list is not available to us, so this is not
+    a recall measurement; `vdj` mode has still never seen real data; and 47.5% of uniques
+    carried no FR4 motif and are unexplained.
+- workflow-041: 162 logic checks, 29 mutations caught (0 escaped), 80 end-to-end checks — all
+  passing inside the image under `--network none`. The new end-to-end scenario D runs a whole
+  campaign cut to the real SRP158510 amplicon geometry and pins that `cdr3` mode claims nothing
+  it did not measure.
+
+## [2026-12-24]
+
+### Added
+
+- workflow-041: Display Campaign Repertoire Analysis — **built and run end to end inside the
+  image, with the network off** (8 nodes: 01-ingest-campaign,
+  02-qc-reads, 03-dereplicate, 04-annotate, 05-clonotype, 06-enrichment, 07-rank-and-export,
+  08-report). Produces the panel workflow-039 triages: 039's input is a `clone_id,vh,vl` CSV
+  the user brings from somewhere, and this is the somewhere.
+  - Enrichment is treated as a ranking signal and never as evidence of binding. A control arm
+    gives a one-sided Fisher exact target-versus-control contrast with BH correction; without
+    one, enrichment is still computed and `specificity_evidence` (`control_arm` / `round0_only`
+    / `none`) is written into the report, the metrics files and **every exported panel row**, so
+    the absence survives the hand-off to 039.
+  - The fixture campaign plants a clone that enriches in *both* arms. Its enrichment (18.3) is
+    high enough that ranking on enrichment alone would promote it, and the control contrast
+    demotes it (q = 1). The suite asserts that pair, because it is the whole argument for the
+    control arm.
+  - Germline licensing drove the design. abstar's IG V/D/J alleles are OGRDB (CC0, cleared for
+    commercial use); its IG constant-region and TR alleles are IMGT GENE-DB and are not.
+    Verified by counting `alleles.tsv` by source: all 396 IG V/D/J alleles are OGRDB-sourced.
+    Node 01 refuses TR loci, node 04 drops every constant-region column, and node 04 fails if
+    reads match constant alleles — three enforced boundaries, not one documented claim. pRESTO,
+    Change-O and immvoke are AGPL-3.0 and unused; MiXCR is academic-only and excluded.
+  - **No egress in any node.** abstar's wheels bundle the germline databases, so nothing
+    reaches the network at run time — stronger than workflow-040, which needed one egress node.
+  - Dereplication is its own node: annotation runs on uniques, and the count matrix becomes an
+    artifact every later node reads instead of recomputing.
+  - Replicate concordance requires at least a doubling, not any increase, and feeds the ranking
+    at tier 3. Without UMIs a PCR-duplicate burst in one replicate is indistinguishable from
+    enrichment on pooled counts, and this is the only defence available. The UMI gap is stated
+    in the report rather than absorbed.
+  - scFv and Fab export single-chain rows. Node 02 measures whether merged reads span the
+    VH-linker-VL construct, but v1 does not use that to recover a partner chain and says so.
+  - Image `display-repertoire:2026_12_24` (574 MB, `python:3.12-slim` + abstar 1.1.0 + the
+    upstream fastp 1.4.0 static binary). The build asserts its own licensing position: a
+    build-time check counts the bundled germline alleles by source and fails if any IG V/D/J
+    allele is IMGT-sourced. It reports **396 IG V/D/J alleles, all OGRDB-sourced**. If a future
+    abstar release moves one, the image stops building.
+  - 130 logic checks, 23 mutations caught (0 escaped), 52 end-to-end checks — all passing
+    **inside the image under `--network none`**, which tests the no-egress claim rather than
+    asserting it. The pipeline produced identical numbers in the image (polars 2.2.0) and in the
+    local development install. Five defects that shipped in drafts were caught by running it,
+    and a review pass after the build found four more — chiefly that a final-round replicate
+    with no assigned reads scored a smoothed frequency of 1.0 and so counted as enriched for
+    every clonotype, which made `replicate_concordance` promote the PCR-duplicate bursts it
+    exists to catch. All nine are listed in `workflows/workflow-041/tests/README.md`, each fix
+    pinned by a test verified to fail against the pre-fix code. The exported panel column
+    `round0_freq` was renamed `baseline_freq`, since node 06 falls back to the first selected
+    round where a campaign has no naive library. Single-end campaigns now run end to end.
+  - A slice of real panning data (SRR7726452, from SRP158510) was put through node 04 — the
+    first real sequencer reads the pipeline has seen. abstar annotated 0 of 2000: the reads are
+    76 nt covering CDR H3 and FR4 only, with no FR1-FR3 for a V-gene call, and node 04 correctly
+    refused them naming that cause. The probe nonetheless found a tenth defect: `summarise`
+    counted the rows abstar *returned* as annotated, so a partial failure (100 real annotations
+    in 1000 reads) was reported as `annotated: 1000, annotation_failed: 0`. Fixed and pinned.
+    No public dataset yet fits: abstar bundles only human, BALB/c, C57BL/6 and macaque
+    germlines, which rules out the chicken and camelid campaigns, and the one dataset with a
+    real control arm amplifies CDR H3 alone. See `workflows/workflow-041/tests/README.md`.
+  - Registered in `apps/applications.json` as
+    `ghcr.io/chiral-data/display-repertoire:2026_12_24` (CPU, 8 GB, no CUDA). The image is
+    published by `build-changed-shared-workflow-images.yml` on merge to `main`, which reads the
+    tag from the nodes' `job.toml`; the detect predicate and tag resolution were simulated
+    against this tree and match the registered reference for all eight nodes.
+  - Design doc and decisions in `workflows/workflow-041/display_repertoire_pipeline.md`; suite
+    and known gaps in `workflows/workflow-041/tests/README.md`.
+
 ## [2026-12-11]
 
 ### Changed
