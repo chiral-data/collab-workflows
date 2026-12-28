@@ -18,6 +18,16 @@ type = "number"
 default = 0.01
 hint = "Fail the node if more than this fraction of annotated sequences match a constant-region allele. A display construct has no constant region, so exceeding it means the library format is misdeclared or the reads carry vector sequence — and abstar's constant-region alleles are IMGT-sourced, which this workflow does not build on"
 
+[params.cdr3_min_length]
+type = "integer"
+default = 5
+hint = "Shortest CDR3, in amino acids, that cdr3 mode will accept. Also the minimum distance from the conserved cysteine to the FR4 motif, so it rejects an FR4 match with no room for a CDR3 in front of it"
+
+[params.cdr3_max_length]
+type = "integer"
+default = 40
+hint = "Longest CDR3, in amino acids, that cdr3 mode will accept. It also bounds the backward search for the conserved cysteine: past this distance the match is not treated as the 5' anchor, and the segment is rejected rather than trimmed into looking plausible"
+
 [params.threads]
 type = "integer"
 default = 0

@@ -12,5 +12,9 @@
   "min_length": 150,
   "threads": 0,
   "scfv_min_merged_length": 600,
-  "max_constant_fraction": 0.01
+  "max_constant_fraction": 0.01,
+  "annotation_mode": "vdj",
+  "cdr3_min_read_length": 40,
+  "cdr3_min_length": 5,
+  "cdr3_max_length": 40
 }

@@ -3,7 +3,8 @@
 
 Read the campaign manifest, check it describes a campaign that can actually be analysed, and
 write the one file every downstream node reads for the facts of the experiment: round order,
-which arm each sample belongs to, the library format, the loci, and the clonotype definition.
+which arm each sample belongs to, the library format, the loci, the clonotype definition and
+the annotation mode.
 
 The recurring defect class in this repo is a node re-deriving something an earlier node already
 decided. This node exists so that nothing downstream has to guess what round 0 means, whether a
@@ -29,6 +30,14 @@ The single most consequential thing this node writes is `specificity_evidence`, 
 That value travels into every artifact this workflow produces, including each exported panel
 row, so a reader downstream cannot mistake a list built on frequency alone for one with a
 specificity contrast behind it. See the pipeline doc, "Enrichment is not binding".
+
+`annotation_mode` is the other decision that reaches every node. `vdj` is the default and the
+one that produces an expressible clone. `cdr3` trades every germline-derived field for the
+ability to run at all on a short CDR3 amplicon or a species with no germline database — the
+case that rejected all three public campaigns surveyed for this workflow. Three consequences
+follow from it and are settled *here* rather than rediscovered downstream: the clonotype
+definition narrows to `cdr3_aa`, `pairing_recoverable` becomes `no`, and `germline_consulted`
+becomes false. Each is written into `campaign.json` with the reason beside it.
 """
 import csv
 import glob
@@ -39,6 +48,17 @@ import sys
 VALID_ARMS = {"naive", "target", "control"}
 VALID_FORMATS = {"vhh", "scfv", "fab"}
 VALID_CLONOTYPE_DEFS = {"cdr3_aa", "cdr3_aa_vj"}
+
+# How node 04 turns reads into CDR3s.
+#
+#   vdj  -- abstar assigns V, D and J against a germline database and reports an IMGT CDR3.
+#           Needs reads that span the variable domain, and a germline database for the
+#           library's species.
+#   cdr3 -- the CDR3 is cut out of the read by its flanking motifs and no germline is
+#           consulted at all. Works on a short CDR3 amplicon and on any species, at the cost
+#           of every germline-derived field: no V gene, no J gene, no productivity, no
+#           variable-domain sequence, and therefore no expressible construct to export.
+VALID_ANNOTATION_MODES = {"vdj", "cdr3"}
 IG_LOCI = {"IGH", "IGK", "IGL"}
 REQUIRED_COLUMNS = {"round", "arm", "r1"}
 
@@ -266,6 +286,7 @@ def main():
     germline_db = os.environ.get("PARAM_GERMLINE_DB", "human").strip()
     loci_raw = os.environ.get("PARAM_LOCI", "IGH")
     clonotype_definition = os.environ.get("PARAM_CLONOTYPE_DEFINITION", "cdr3_aa_vj").strip().lower()
+    annotation_mode = os.environ.get("PARAM_ANNOTATION_MODE", "vdj").strip().lower()
 
     if library_format not in VALID_FORMATS:
         fail(f"library_format must be one of {sorted(VALID_FORMATS)}, got {library_format!r}")
@@ -273,6 +294,11 @@ def main():
         fail(
             f"clonotype_definition must be one of {sorted(VALID_CLONOTYPE_DEFS)}, got "
             f"{clonotype_definition!r}"
+        )
+    if annotation_mode not in VALID_ANNOTATION_MODES:
+        fail(
+            f"annotation_mode must be one of {sorted(VALID_ANNOTATION_MODES)}, got "
+            f"{annotation_mode!r}"
         )
     loci = parse_loci(loci_raw)
 
@@ -283,9 +309,48 @@ def main():
             "chain; the extra loci will annotate nothing."
         )
     elif library_format in ("scfv", "fab") and loci == ["IGH"]:
+        if annotation_mode == "cdr3":
+            # Different consequence, so a different sentence: in cdr3 mode the loci select the
+            # FR4 motif set, and a light-chain read whose FGxG is not searched for simply fails
+            # extraction. It is counted as a failure, not silently discarded.
+            warn(
+                f"library_format is {library_format!r} but only IGH is declared, so node 04 "
+                f"searches the heavy-chain FR4 motif alone. Light-chain reads will fail "
+                f"extraction and be counted as failures. Expected {expected}."
+            )
+        else:
+            warn(
+                f"library_format is {library_format!r} but only IGH is being annotated. "
+                f"Light-chain reads will be discarded at node 04. Expected {expected}."
+            )
+
+    # In cdr3 mode the V and J genes are never assigned, so a clonotype definition that keys on
+    # them cannot be honoured. The default is cdr3_aa_vj, so refusing outright would make the
+    # mode unusable without a second param change; instead the definition is narrowed here, the
+    # reason is written into campaign.json as `clonotype_definition_source`, and node 05 reads
+    # the resolved value rather than deciding for itself.
+    clonotype_definition_source = "param"
+    if annotation_mode == "cdr3" and clonotype_definition != "cdr3_aa":
         warn(
-            f"library_format is {library_format!r} but only IGH is being annotated. Light-chain "
-            f"reads will be discarded at node 04. Expected {expected}."
+            f"annotation_mode is 'cdr3', so no V or J gene is assigned and "
+            f"clonotype_definition {clonotype_definition!r} cannot be applied. Grouping on "
+            "'cdr3_aa' alone. Clones that share a CDR3 but descend from different V genes are "
+            "indistinguishable in this mode and will be reported as one clonotype."
+        )
+        clonotype_definition = "cdr3_aa"
+        clonotype_definition_source = "narrowed by annotation_mode=cdr3"
+
+    # Nothing pairs a bare CDR3 to a partner chain, whatever the construct is, so scFv's
+    # 'measured_at_qc' would be a measurement with no object. Settled here for the same reason.
+    pairing_recoverable = {"vhh": "yes", "fab": "no", "scfv": "measured_at_qc"}[library_format]
+    if annotation_mode == "cdr3":
+        pairing_recoverable = "no"
+
+    if annotation_mode == "cdr3" and germline_db:
+        print(
+            f"annotation_mode=cdr3: germline_db {germline_db!r} is recorded but never consulted; "
+            "no germline database is read in this mode",
+            flush=True,
         )
 
     manifest_path = find_manifest(manifest_param)
@@ -314,6 +379,9 @@ def main():
         "loci": loci,
         "germline_db": germline_db,
         "clonotype_definition": clonotype_definition,
+        "clonotype_definition_source": clonotype_definition_source,
+        "annotation_mode": annotation_mode,
+        "germline_consulted": annotation_mode == "vdj",
         "rounds": rounds,
         "selected_rounds": selected,
         "final_round": max(selected),
@@ -327,7 +395,8 @@ def main():
         # 'yes' for a single-domain library (one chain is the clone), 'no' where the chains were
         # amplified separately, and 'measured_at_qc' for scFv — node 02 resolves that one by
         # measuring whether merged reads actually span the linker, rather than assuming it.
-        "pairing_recoverable": {"vhh": "yes", "fab": "no", "scfv": "measured_at_qc"}[library_format],
+        # Always 'no' in cdr3 mode: see where it is settled above.
+        "pairing_recoverable": pairing_recoverable,
         "reads_root_at_ingest": reads_root,
         "samples": samples,
     }

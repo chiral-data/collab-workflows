@@ -4,7 +4,15 @@
 Trim adapters and low-quality tails, merge paired reads, and report what each sample lost on
 the way through. One `fastp` invocation per sample, driven by the manifest node 01 wrote.
 
-Two things here are deliberate and are not the obvious choice:
+Three things here are deliberate and are not the obvious choice:
+
+**The length floor depends on the annotation mode, and the mode is read rather than guessed.**
+`min_length` defaults to 150 nt because a read below that cannot carry a variable domain — but
+a CDR3 amplicon is 70–150 nt by design, so that floor would discard every read of one, and
+fastp would still exit 0. The run would then arrive at node 04 with empty FASTQs and no
+explanation. In `cdr3` mode the floor is `cdr3_min_read_length` instead. Which floor was
+applied, and why, is printed and written into `qc.json` as `length_floor_applied` and
+`length_floor_reason`.
 
 **A collapsed merge rate stops the run.** A round whose read pairs failed to merge yields
 fewer, shorter sequences than its neighbours, and every frequency computed from it is then
@@ -163,6 +171,7 @@ def main():
     os.makedirs("./outputs/qc", exist_ok=True)
 
     min_length = int(os.environ.get("PARAM_MIN_LENGTH", "150"))
+    cdr3_min_read_length = int(os.environ.get("PARAM_CDR3_MIN_READ_LENGTH", "40"))
     min_merge_rate = float(os.environ.get("PARAM_MIN_MERGE_RATE", "0.5"))
     threads = int(os.environ.get("PARAM_THREADS", "0"))
     scfv_min_merged_length = int(os.environ.get("PARAM_SCFV_MIN_MERGED_LENGTH", "600"))
@@ -171,6 +180,24 @@ def main():
         fail("fastp is not on PATH. It is installed in the image; this node cannot run without it.")
 
     campaign = read_campaign()
+
+    # The length floor is mode-dependent, and getting it wrong is silent: a 150 nt floor applied
+    # to a 76 nt CDR3 amplicon discards every read and fastp still exits 0, so the run would
+    # reach node 04 with empty FASTQs. The mode was decided by node 01 and is read, not guessed.
+    annotation_mode = campaign.get("annotation_mode", "vdj")
+    if annotation_mode == "cdr3":
+        length_floor = cdr3_min_read_length
+        floor_reason = (
+            f"annotation_mode=cdr3, so the floor is cdr3_min_read_length ({cdr3_min_read_length} "
+            "nt): a CDR3 amplicon is shorter than a variable domain by design"
+        )
+    else:
+        length_floor = min_length
+        floor_reason = (
+            f"annotation_mode=vdj, so the floor is min_length ({min_length} nt): a read below it "
+            "cannot carry a full variable domain"
+        )
+    print(f"length floor: {length_floor} nt — {floor_reason}", flush=True)
     reads_root = resolve_reads_root(os.environ.get("PARAM_READS_DIR", "input_files/reads"))
     print(f"reads root: {reads_root}", flush=True)
     samples = campaign["samples"]
@@ -183,7 +210,7 @@ def main():
         sample = dict(sample, r1_path=r1_path, r2_path=r2_path)
         out_path = f"./outputs/qc/{sid}.fastq.gz"
         report_path = f"./outputs/qc/{sid}.fastp.json"
-        cmd = fastp_command(sample, out_path, report_path, min_length, threads)
+        cmd = fastp_command(sample, out_path, report_path, length_floor, threads)
         print(f"[{sid}] {' '.join(cmd)}", flush=True)
 
         result = subprocess.run(cmd, capture_output=True, text=True)
@@ -242,6 +269,10 @@ def main():
 
     qc = {
         "min_length": min_length,
+        "cdr3_min_read_length": cdr3_min_read_length,
+        "length_floor_applied": length_floor,
+        "length_floor_reason": floor_reason,
+        "annotation_mode": annotation_mode,
         "min_merge_rate": min_merge_rate,
         "scfv_min_merged_length": scfv_min_merged_length,
         "pairing_recoverable": pairing_resolved,

@@ -23,6 +23,11 @@ type = "integer"
 default = 150
 hint = "Minimum post-QC read length in nucleotides. Reads shorter than this cannot carry a full variable domain"
 
+[params.cdr3_min_read_length]
+type = "integer"
+default = 40
+hint = "Minimum post-QC read length in nucleotides when annotation_mode is cdr3, replacing min_length. A CDR3 amplicon is shorter than a variable domain by design, so the vdj floor would discard every read of one and fastp would still exit 0"
+
 [params.min_merge_rate]
 type = "number"
 default = 0.5

@@ -1,5 +1,5 @@
 name = "Display Campaign Repertoire Analysis"
-description = "Turn FASTQ from an antibody display campaign into a ranked shortlist of clones to express: QC, dereplication, abstar annotation against OGRDB germlines, clonotyping, round-over-round enrichment with a target-versus-control specificity contrast, and a panel exported in workflow-039's format"
+description = "Turn FASTQ from an antibody display campaign into a ranked shortlist of clones to express: QC, dereplication, abstar annotation against OGRDB germlines or germline-free CDR3 extraction by FR4 motif, clonotyping, round-over-round enrichment with a target-versus-control specificity contrast, and a panel exported in workflow-039's format"
 
 [dependencies]
 02-qc-reads = ["01-ingest-campaign"]
@@ -34,6 +34,11 @@ hint = "abstar germline database: human, macaque, balbc, c57bl6 or human+c57bl6.
 type = "string"
 default = "IGH"
 hint = "Comma-separated loci to annotate: IGH for a VHH library, IGH,IGK,IGL for scFv or Fab. TR loci are refused — they are IMGT-sourced and out of scope"
+
+[params.annotation_mode]
+type = "string"
+default = "vdj"
+hint = "How node 04 turns reads into CDR3s. vdj (the default) assigns V, D and J against a germline database and reports an IMGT CDR3 — it needs reads spanning the variable domain and a germline database for the library's species. cdr3 cuts the CDR3 out by its flanking FR4 motif and consults no germline, which is the only mode that runs on a short CDR3 amplicon or a species abstar has no database for; it costs every germline-derived field and exports no panel, because a CDR3 segment is not an expressible construct"
 
 [params.clonotype_definition]
 type = "string"
@@ -73,7 +78,22 @@ hint = "Fail node 04 if more than this fraction of annotated sequences match a c
 [params.min_length]
 type = "integer"
 default = 150
-hint = "Minimum post-QC read length in nucleotides. Reads shorter than this cannot carry a full variable domain"
+hint = "Minimum post-QC read length in nucleotides, applied when annotation_mode is vdj. Reads shorter than this cannot carry a full variable domain. In cdr3 mode cdr3_min_read_length is used instead"
+
+[params.cdr3_min_read_length]
+type = "integer"
+default = 40
+hint = "Minimum post-QC read length in nucleotides when annotation_mode is cdr3, replacing min_length. A CDR3 amplicon is shorter than a variable domain by design, so the vdj floor would discard every read of one and fastp would still exit 0"
+
+[params.cdr3_min_length]
+type = "integer"
+default = 5
+hint = "Shortest CDR3, in amino acids, that cdr3 mode will accept. Also the minimum distance from the conserved cysteine to the FR4 motif, so it rejects an FR4 match with no room for a CDR3 in front of it"
+
+[params.cdr3_max_length]
+type = "integer"
+default = 40
+hint = "Longest CDR3, in amino acids, that cdr3 mode will accept. It also bounds the backward search for the conserved cysteine: past this distance the match is not treated as the 5' anchor, and the segment is rejected rather than trimmed into looking plausible"
 
 [params.threads]
 type = "integer"

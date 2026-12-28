@@ -10,7 +10,14 @@ whole campaign as one of:
   * `cdr3_aa_vj` — identical CDR3 amino acid sequence *and* the same V and J gene. The default,
     and the stricter of the two: two clones that happen to share a CDR3 but descend from
     different V genes are different clones.
-  * `cdr3_aa` — identical CDR3 amino acid sequence alone.
+  * `cdr3_aa` — identical CDR3 amino acid sequence alone. Node 01 narrows the definition to
+    this one whenever `annotation_mode` is `cdr3`, since that mode assigns no V or J gene; this
+    node fails rather than proceeds if the two ever disagree.
+
+In `cdr3` mode each clonotype also carries `cdr3_anchor`, which says how its CDR3's 5' boundary
+was established. Only `cys_trp` segments are IMGT CDR3s; `frame_start` ones are bounded by the
+amplification primer and are comparable within this campaign but nowhere else. The field travels
+to the ranked table and the report so that distinction is never lost in transit.
 
 This node is also where node 03's deliberate over-splitting is undone. Dereplication worked on
 exact nucleotide strings, so one clone can arrive as many records — sequencing errors, or reads
@@ -132,6 +139,7 @@ def build_clonotypes(annotations, counts_by_sequence, definition):
                 "sequence_vdj_aa": row.get("sequence_vdj_aa") or "",
                 "sequence_vdj": row.get("sequence_vdj") or "",
                 "productive": (row.get("productive") or "").strip().lower() in ("true", "1"),
+                "cdr3_anchor": (row.get("cdr3_anchor") or "").strip(),
                 "v_call": row.get("v_call") or "",
                 "j_call": row.get("j_call") or "",
                 "v_call_ties": row.get("v_call_ties") or "",
@@ -152,9 +160,28 @@ def build_clonotypes(annotations, counts_by_sequence, definition):
         group["representative"] = representative
         group["n_sequences"] = len(group["members"])
         group["n_productive_sequences"] = sum(1 for m in group["members"] if m["productive"])
+        group["cdr3_anchor"] = resolve_anchor(group["members"])
         clonotypes.append(group)
 
     return clonotypes, skipped
+
+
+def resolve_anchor(members):
+    """How this clonotype's CDR3 was bounded at its 5' end, across its members.
+
+    Empty in vdj mode, where the boundary came from a germline V call and the column does not
+    exist. In cdr3 mode it is 'cys_trp' or 'frame_start'; 'mixed' means members disagree, which
+    can happen when the same CDR3 string is reached with and without a cysteine anchor, and
+    matters because only a cys_trp segment is an IMGT CDR3. It is never collapsed to the
+    majority: a reader deciding whether to trust the boundary needs to know they disagreed.
+    """
+    anchors = {m.get("cdr3_anchor", "") for m in members}
+    anchors.discard("")
+    if not anchors:
+        return ""
+    if len(anchors) == 1:
+        return next(iter(anchors))
+    return "mixed"
 
 
 def per_sample_diversity(clonotypes, sample_ids):
@@ -178,8 +205,20 @@ def main():
 
     campaign = read_json("./inputs/campaign.json", "campaign.json")
     definition = campaign.get("clonotype_definition", "cdr3_aa_vj")
+    annotation_mode = campaign.get("annotation_mode", "vdj")
     sample_ids = [s["sample_id"] for s in campaign["samples"]]
     print(f"clonotype definition: {definition} (fixed by node 01)", flush=True)
+
+    # Node 01 narrows the definition to cdr3_aa whenever the mode is cdr3, because no V or J
+    # gene is assigned in that mode. If the two disagree here, campaign.json did not come from
+    # node 01 as it stands, and grouping on a key whose V and J components are always empty
+    # would silently behave as cdr3_aa while reporting that it had done something stricter.
+    if annotation_mode == "cdr3" and definition != "cdr3_aa":
+        fail(
+            f"annotation_mode is 'cdr3' but clonotype_definition is {definition!r}. Node 01 "
+            "narrows the definition to 'cdr3_aa' in that mode because no V or J gene exists to "
+            "group on; campaign.json disagrees with the node that wrote it."
+        )
 
     annotations = read_tsv("./inputs/annotations.tsv", "annotations.tsv")
     if not annotations:
@@ -207,7 +246,7 @@ def main():
     diversity = per_sample_diversity(clonotypes, sample_ids)
 
     fields = [
-        "clonotype_id", "cdr3_aa", "cdr3_length", "v_gene", "j_gene", "locus",
+        "clonotype_id", "cdr3_aa", "cdr3_length", "cdr3_anchor", "v_gene", "j_gene", "locus",
         "n_sequences", "n_productive_sequences", "total_count",
         "representative_sequence_id", "representative_vdj_aa", "representative_vdj_nt",
         "v_call", "j_call", "v_call_ties", "j_call_ties", "v_identity",
@@ -222,6 +261,7 @@ def main():
                     "clonotype_id": clonotype["clonotype_id"],
                     "cdr3_aa": clonotype["cdr3_aa"],
                     "cdr3_length": len(clonotype["cdr3_aa"]),
+                    "cdr3_anchor": clonotype["cdr3_anchor"],
                     "v_gene": clonotype["v_gene"],
                     "j_gene": clonotype["j_gene"],
                     "locus": clonotype["locus"],
@@ -246,8 +286,22 @@ def main():
             for sample_id in sorted(clonotype["counts"]):
                 writer.writerow([clonotype["clonotype_id"], sample_id, clonotype["counts"][sample_id]])
 
+    anchor_counts = {}
+    for clonotype in clonotypes:
+        anchor = clonotype["cdr3_anchor"]
+        if anchor:
+            anchor_counts[anchor] = anchor_counts.get(anchor, 0) + 1
+    if anchor_counts.get("mixed"):
+        warn(
+            f"{anchor_counts['mixed']} clonotypes have members whose CDR3 5' boundary was "
+            "established differently; their cdr3_anchor is 'mixed' and only the cys_trp members "
+            "carry a germline-defined boundary."
+        )
+
     summary = {
         "clonotype_definition": definition,
+        "annotation_mode": annotation_mode,
+        "cdr3_anchor_counts": anchor_counts,
         "n_clonotypes": len(clonotypes),
         "n_annotations_grouped": len(annotations) - skipped,
         "n_annotations_without_cdr3": skipped,

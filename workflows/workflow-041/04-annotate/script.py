@@ -1,8 +1,23 @@
 #!/usr/bin/env python3
 """Node 04 — Annotate.
 
-Run abstar over the unique sequences from node 03 and emit AIRR Rearrangement records: V, D and
-J calls with their ties, the junction, the IMGT region boundaries, productivity and frame.
+Turn the unique sequences from node 03 into CDR3s. There are two ways to do that and the
+campaign says which; `annotation_mode` was fixed by node 01 and is read here, never guessed.
+
+**`vdj`** — the default. Run abstar over the sequences and emit AIRR Rearrangement records: V, D
+and J calls with their ties, the junction, the IMGT region boundaries, productivity and frame.
+This is the mode that produces a clone you can express, and it needs two things the data does
+not always have: reads spanning the variable domain, and a germline database for the library's
+species.
+
+**`cdr3`** — cut the CDR3 out by its flanking motifs and consult no germline at all. This exists
+because the first mode's two requirements rejected every public display campaign surveyed for
+this workflow: one was chicken and one camelid, which abstar has no database for, and one
+sequenced a 76-149 nt CDR3 amplicon that carries no FR1-FR3 to assign a V gene from. The price
+is every germline-derived field — no V or J gene, no productivity, no variable domain, and so
+no expressible construct for node 07 to export. What survives is the thing the pipeline is
+actually for: which CDR3s rose round over round, with the same statistics behind them. The rule
+and its honesty boundary are set out above `CODON_TABLE`.
 
 **The germline licensing boundary is enforced here, not just documented.**
 
@@ -31,8 +46,10 @@ Nothing is dropped silently. Sequences abstar could not annotate are counted, wr
 `annotation_failures.csv` with abstar's own reason, and reported in the summary; they do not
 reappear downstream, and the number that vanished here is recoverable from the artifacts.
 """
+import csv
 import json
 import os
+import re
 import sys
 
 # Columns carried forward. The constant-region fields are deliberately absent — see the module
@@ -241,14 +258,363 @@ def summarise(frame, total_input):
     }
 
 
+# --------------------------------------------------------------------------------------------
+# CDR3 mode: cut the CDR3 out of the read by its flanking motifs, consult no germline.
+#
+# The 3' anchor is the J-region FR4 motif. Every functional IGHJ ends FR4 with Trp-Gly-x-Gly and
+# every functional IGKJ/IGLJ with Phe-Gly-x-Gly; the CDR3 ends immediately before that Trp or
+# Phe (IMGT position 118). The 5' anchor is the conserved second cysteine of FR3 (position 104),
+# and the CDR3 begins immediately after it.
+#
+# A short CDR3 amplicon frequently has no 5' anchor at all: the forward primer sits in FR3 at or
+# past the cysteine, so the read begins inside the CDR3. The segment is then bounded by the
+# primer, not by the germline, and it is NOT a CDR3 — it is "whatever the primer left plus the
+# CDR3". Such a segment is still a perfectly good unit for *enrichment*, because enrichment is a
+# within-campaign comparison of identical strings and every sample was amplified with the same
+# primer. It is not a CDR3 you may report as one, or hand to anything that expects an IMGT CDR3.
+# So the two cases are extracted, counted and labelled separately, and `cdr3_anchor` travels
+# with every row to the ranked table and the report.
+#
+# Nothing is guessed. Where two different segments both satisfy the rule the sequence is recorded
+# as an ambiguous extraction failure rather than resolved by picking one.
+# --------------------------------------------------------------------------------------------
+
+CODON_TABLE = {
+    "TTT": "F", "TTC": "F", "TTA": "L", "TTG": "L", "CTT": "L", "CTC": "L", "CTA": "L",
+    "CTG": "L", "ATT": "I", "ATC": "I", "ATA": "I", "ATG": "M", "GTT": "V", "GTC": "V",
+    "GTA": "V", "GTG": "V", "TCT": "S", "TCC": "S", "TCA": "S", "TCG": "S", "CCT": "P",
+    "CCC": "P", "CCA": "P", "CCG": "P", "ACT": "T", "ACC": "T", "ACA": "T", "ACG": "T",
+    "GCT": "A", "GCC": "A", "GCA": "A", "GCG": "A", "TAT": "Y", "TAC": "Y", "TAA": "*",
+    "TAG": "*", "CAT": "H", "CAC": "H", "CAA": "Q", "CAG": "Q", "AAT": "N", "AAC": "N",
+    "AAA": "K", "AAG": "K", "GAT": "D", "GAC": "D", "GAA": "E", "GAG": "E", "TGT": "C",
+    "TGC": "C", "TGA": "*", "TGG": "W", "CGT": "R", "CGC": "R", "CGA": "R", "CGG": "R",
+    "AGT": "S", "AGC": "S", "AGA": "R", "AGG": "R", "GGT": "G", "GGC": "G", "GGA": "G",
+    "GGG": "G",
+}
+
+COMPLEMENT = str.maketrans("ACGTUNacgtun", "TGCAANtgcaan")
+
+# Which FR4 motif belongs to which locus. `.` is any residue: IGHJ FR4 is W-G-x-G, with x most
+# often Gln but Lys, Arg and others occur across alleles and species, so the position is left
+# open rather than enumerated.
+FR4_MOTIFS = {
+    "IGH": "WG.G",
+    "IGK": "FG.G",
+    "IGL": "FG.G",
+}
+
+# Which chain a matched motif implies, taken from the motif the read actually carried: Trp at
+# IMGT 118 is heavy, Phe is light. This is weaker evidence than a germline J call and is never
+# written into `locus`.
+MOTIF_CHAIN = {"W": "heavy", "F": "light"}
+
+
+def reverse_complement(sequence):
+    return sequence.translate(COMPLEMENT)[::-1]
+
+
+def translate(nucleotides):
+    """Translate in frame 0. An unknown codon (one containing N, or a truncated tail) is 'X'."""
+    residues = []
+    for index in range(0, len(nucleotides) - 2, 3):
+        codon = nucleotides[index : index + 3].upper().replace("U", "T")
+        residues.append(CODON_TABLE.get(codon, "X"))
+    return "".join(residues)
+
+
+def motifs_for_loci(loci):
+    """The FR4 motifs to search, from the loci node 01 recorded. Deduplicated, order stable."""
+    patterns = []
+    for locus in loci:
+        pattern = FR4_MOTIFS.get(str(locus).strip().upper())
+        if pattern and pattern not in patterns:
+            patterns.append(pattern)
+    return patterns
+
+
+def cdr3_candidates(nucleotides, patterns, min_length, max_length):
+    """Every CDR3 the motif rule finds in this read, over both strands and all three frames.
+
+    Returns a list of dicts. Each carries the segment, how its 5' end was bounded
+    (`cys_trp` when the conserved cysteine was found, `frame_start` when the read began inside
+    the CDR3), and where it came from, so an ambiguous read can be described rather than
+    silently resolved.
+    """
+    found = []
+    for strand, sequence in (("+", nucleotides), ("-", reverse_complement(nucleotides))):
+        for frame in (0, 1, 2):
+            residues = translate(sequence[frame:])
+            for pattern in patterns:
+                for match in re.finditer(pattern, residues):
+                    end = match.start()
+                    if end < min_length:
+                        # Not enough translated sequence before the motif to hold a CDR3 of the
+                        # minimum length, so this match cannot be the FR4 that follows one.
+                        continue
+                    # Rightmost cysteine that would leave a CDR3 within the length bounds.
+                    window_start = max(0, end - max_length - 1)
+                    cysteine = residues.rfind("C", window_start, end)
+                    if cysteine != -1 and min_length <= (end - cysteine - 1) <= max_length:
+                        start, anchor = cysteine + 1, "cys_trp"
+                    else:
+                        # No usable cysteine: the 5' boundary is wherever the read began. The
+                        # segment is not truncated to max_length, because an over-long unanchored
+                        # segment means the read *does* contain FR3 and the cysteine should have
+                        # been found — so it is rejected by the length check below instead of
+                        # being trimmed into looking plausible.
+                        start, anchor = 0, "frame_start"
+                    segment = residues[start:end]
+                    if not (min_length <= len(segment) <= max_length):
+                        continue
+                    if "*" in segment or "X" in segment:
+                        # A stop codon or an ambiguous base inside the segment means this is the
+                        # wrong frame, or the read is bad. Either way it is not a CDR3.
+                        continue
+                    found.append(
+                        {
+                            "cdr3_aa": segment,
+                            "cdr3_anchor": anchor,
+                            "cdr3_frame": f"{strand}{frame + 1}",
+                            "cdr3_motif": residues[match.start() : match.start() + 4],
+                            "cdr3_nt": sequence[frame:][start * 3 : end * 3],
+                        }
+                    )
+    return found
+
+
+def extract_cdr3(nucleotides, patterns, min_length, max_length):
+    """Resolve the candidates for one read to a single CDR3, or to a stated reason for not.
+
+    Returns (record, reason). Exactly one is None. A cysteine-anchored segment beats an
+    unanchored one, because its 5' boundary is germline-defined rather than primer-defined. Two
+    different segments with equally good anchoring is genuine ambiguity and is refused.
+    """
+    candidates = cdr3_candidates(nucleotides, patterns, min_length, max_length)
+    if not candidates:
+        return None, "no_fr4_motif"
+
+    anchored = [c for c in candidates if c["cdr3_anchor"] == "cys_trp"]
+    pool = anchored if anchored else candidates
+    distinct = sorted({c["cdr3_aa"] for c in pool})
+    if len(distinct) > 1:
+        kind = "cys_trp" if anchored else "unanchored"
+        return None, f"ambiguous_{kind}:{len(distinct)}_segments"
+    # One segment, possibly found in several frames; the first by frame order is representative
+    # and the choice is deterministic because the frame order is fixed.
+    chosen = sorted(pool, key=lambda c: c["cdr3_frame"])[0]
+    return chosen, None
+
+
+def annotate_by_motif(fasta_path, loci, min_length, max_length):
+    """The cdr3-mode replacement for abstar. Returns (rows, failures, counts).
+
+    Every germline-derived field is written empty rather than filled with a plausible value:
+    there is no V gene, no J gene, no productivity call and no variable-domain sequence in this
+    mode, and a reader who finds one of those columns populated would be entitled to believe a
+    germline had been consulted.
+    """
+    patterns = motifs_for_loci(loci)
+    if not patterns:
+        fail(
+            f"no FR4 motif is known for loci {loci}. cdr3 mode searches the heavy-chain W-G-x-G "
+            f"and light-chain F-G-x-G motifs; declare loci among {sorted(FR4_MOTIFS)}."
+        )
+    # A locus is only recorded when the campaign declares exactly one, because a motif match is
+    # weaker evidence than a J call and must not be dressed up as one. With IGH and IGK both
+    # declared, which locus a bare CDR3 came from is not known, and the column stays empty.
+    declared_locus = loci[0] if len(loci) == 1 else ""
+
+    rows, failures = [], []
+    counts = {"cys_trp": 0, "frame_start": 0}
+    for sequence_id, sequence in iter_fasta(fasta_path):
+        record, reason = extract_cdr3(sequence, patterns, min_length, max_length)
+        if record is None:
+            failures.append(
+                {
+                    "sequence_id": sequence_id,
+                    "annotation_status": "extraction_failed",
+                    "failure_reason": reason,
+                    "locus": declared_locus,
+                }
+            )
+            continue
+        counts[record["cdr3_anchor"]] += 1
+        rows.append(
+            {
+                "sequence_id": sequence_id,
+                "sequence": sequence,
+                "locus": declared_locus,
+                "rev_comp": "true" if record["cdr3_frame"].startswith("-") else "false",
+                "productive": "",
+                "vj_in_frame": "",
+                "stop_codon": "",
+                "v_call": "",
+                "d_call": "",
+                "j_call": "",
+                "v_call_ties": "",
+                "j_call_ties": "",
+                "v_gene": "",
+                "d_gene": "",
+                "j_gene": "",
+                "v_identity": "",
+                "junction": "",
+                "junction_aa": "",
+                "junction_length": "",
+                "cdr1_aa": "",
+                "cdr2_aa": "",
+                "cdr3": record["cdr3_nt"],
+                "cdr3_aa": record["cdr3_aa"],
+                "cdr3_length": len(record["cdr3_aa"]),
+                "sequence_vdj": "",
+                "sequence_vdj_aa": "",
+                "annotation_status": SUCCESS_STATUS,
+                "failure_reason": "",
+                "cdr3_anchor": record["cdr3_anchor"],
+                "cdr3_frame": record["cdr3_frame"],
+                "cdr3_motif": record["cdr3_motif"],
+                "cdr3_motif_chain": MOTIF_CHAIN.get(record["cdr3_motif"][:1], ""),
+            }
+        )
+    return rows, failures, counts
+
+
+def iter_fasta(path):
+    """Yield (id, sequence) pairs. Ids are the first whitespace-delimited token, as abstar does."""
+    sequence_id, chunks = None, []
+    with open(path) as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if sequence_id is not None:
+                    yield sequence_id, "".join(chunks)
+                sequence_id, chunks = line[1:].split()[0] if line[1:].split() else "", []
+            else:
+                chunks.append(line)
+    if sequence_id is not None:
+        yield sequence_id, "".join(chunks)
+
+
+CDR3_MODE_COLUMNS = KEEP_COLUMNS + [
+    "cdr3_anchor",
+    "cdr3_frame",
+    "cdr3_motif",
+    "cdr3_motif_chain",
+]
+
+
+def run_cdr3_mode(fasta, total_input, loci, min_length, max_length):
+    """Write node 04's three outputs from motif extraction instead of from abstar."""
+    rows, failures, anchor_counts = annotate_by_motif(fasta, loci, min_length, max_length)
+
+    with open("./outputs/annotation_failures.csv", "w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=["sequence_id", "annotation_status", "failure_reason", "locus"]
+        )
+        writer.writeheader()
+        for failure in failures:
+            writer.writerow(failure)
+    if failures:
+        reasons = {}
+        for failure in failures:
+            # Ambiguity reasons carry a count suffix; group on the kind, not the instance.
+            kind = failure["failure_reason"].split(":")[0]
+            reasons[kind] = reasons.get(kind, 0) + 1
+        warn(
+            f"{len(failures)} of {total_input} sequences yielded no CDR3 ({reasons}); written to "
+            "annotation_failures.csv"
+        )
+
+    if not rows:
+        fail(
+            f"no sequence yielded a CDR3. All {total_input} reads failed motif extraction, so "
+            "nothing downstream can group reads into clonotypes. In cdr3 mode a read must carry "
+            f"an FR4 motif for one of the declared loci ({loci}) with at least {min_length} "
+            "residues before it. Check that the amplicon reaches FR4 and that the declared loci "
+            "match the library."
+        )
+
+    with open("./outputs/annotations.tsv", "w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=CDR3_MODE_COLUMNS, delimiter="\t", extrasaction="ignore"
+        )
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)
+
+    anchored = anchor_counts["cys_trp"]
+    unanchored = anchor_counts["frame_start"]
+    if unanchored:
+        warn(
+            f"{unanchored} of {len(rows)} extracted segments have no 5' cysteine anchor, so "
+            "their 5' boundary is where the read began, not where the germline CDR3 begins. "
+            "They are comparable with each other across samples of this campaign and are NOT "
+            "IMGT CDR3s. Rows carry cdr3_anchor='frame_start'."
+        )
+    if anchored and unanchored:
+        warn(
+            "this campaign mixes cysteine-anchored and unanchored segments. The same clone can "
+            "appear as two clonotypes, one of each kind, because the strings differ. Expect the "
+            "clonotype count to overstate the clone count."
+        )
+
+    summary = {
+        "input_sequences": total_input,
+        "annotated": len(rows),
+        "annotation_failed": len(failures),
+        "productive": 0,
+        "with_cdr3_aa": len(rows),
+        "by_locus": {},
+        "annotation_status_counts": {
+            SUCCESS_STATUS: len(rows),
+            "extraction_failed": len(failures),
+        },
+        "annotation_mode": "cdr3",
+        "germline_db": None,
+        "germline_consulted": False,
+        "loci": loci,
+        "fr4_motifs_searched": motifs_for_loci(loci),
+        "cdr3_min_length": min_length,
+        "cdr3_max_length": max_length,
+        "anchor_counts": anchor_counts,
+        "cys_anchored_fraction": (anchored / len(rows)) if rows else 0.0,
+        "constant_region_matches": 0,
+        "constant_region_fraction": 0.0,
+        "constant_columns_dropped": [],
+        "abstar_version": None,
+        "fields_not_available": [
+            "v_call", "d_call", "j_call", "v_gene", "d_gene", "j_gene", "v_identity",
+            "productive", "vj_in_frame", "stop_codon", "cdr1_aa", "cdr2_aa", "junction",
+            "sequence_vdj", "sequence_vdj_aa",
+        ],
+    }
+    with open("./outputs/annotation_summary.json", "w") as handle:
+        json.dump(summary, handle, indent=2)
+
+    print(
+        f"extracted {len(rows)}/{total_input} CDR3s by motif; {anchored} cysteine-anchored, "
+        f"{unanchored} bounded by the read start; no germline consulted",
+        flush=True,
+    )
+
+
 def main():
     os.makedirs("./outputs", exist_ok=True)
 
     campaign = read_json("./inputs/campaign.json", "campaign.json")
     germline_db = campaign.get("germline_db", "human")
     loci = campaign.get("loci", ["IGH"])
+    annotation_mode = campaign.get("annotation_mode", "vdj")
     threads = int(os.environ.get("PARAM_THREADS", "0"))
     max_constant_fraction = float(os.environ.get("PARAM_MAX_CONSTANT_FRACTION", "0.01"))
+    cdr3_min_length = int(os.environ.get("PARAM_CDR3_MIN_LENGTH", "5"))
+    cdr3_max_length = int(os.environ.get("PARAM_CDR3_MAX_LENGTH", "40"))
+    if cdr3_min_length < 1 or cdr3_max_length < cdr3_min_length:
+        fail(
+            f"cdr3_min_length ({cdr3_min_length}) and cdr3_max_length ({cdr3_max_length}) must "
+            "satisfy 1 <= min <= max"
+        )
 
     fasta = find_input_fasta()
     total_input = 0
@@ -258,7 +624,14 @@ def main():
                 total_input += 1
     if total_input == 0:
         fail(f"{fasta} contains no sequences. Node 03 produced nothing to annotate.")
+    print(f"annotation_mode={annotation_mode} (fixed by node 01)", flush=True)
     print(f"annotating {total_input} unique sequences from {fasta}", flush=True)
+
+    if annotation_mode == "cdr3":
+        print(f"loci={loci}; no germline database is consulted in this mode", flush=True)
+        run_cdr3_mode(fasta, total_input, loci, cdr3_min_length, cdr3_max_length)
+        return
+
     print(f"germline_db={germline_db} loci={loci}", flush=True)
 
     try:
@@ -329,6 +702,8 @@ def main():
     summary["annotation_status_counts"] = status_counts
     summary.update(
         {
+            "annotation_mode": "vdj",
+            "germline_consulted": True,
             "germline_db": germline_db,
             "loci": loci,
             "constant_region_matches": constant_matches,

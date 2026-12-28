@@ -37,6 +37,11 @@ type = "string"
 default = "IGH"
 hint = "Comma-separated loci: IGH for VHH, IGH,IGK,IGL for scFv or Fab. TR loci are refused"
 
+[params.annotation_mode]
+type = "string"
+default = "vdj"
+hint = "How node 04 turns reads into CDR3s. vdj (the default) assigns V, D and J against a germline database and reports an IMGT CDR3 — it needs reads spanning the variable domain and a germline database for the library's species. cdr3 cuts the CDR3 out by its flanking FR4 motif and consults no germline, which is the only mode that runs on a short CDR3 amplicon or a species abstar has no database for; it costs every germline-derived field and exports no panel, because a CDR3 segment is not an expressible construct"
+
 [params.clonotype_definition]
 type = "string"
 default = "cdr3_aa_vj"
