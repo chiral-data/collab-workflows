@@ -1,0 +1,19 @@
+name = "Rank and Export"
+description = "Rank clonotypes on the evidence available and write the shortlist in workflow-039's panel schema, carrying the evidence columns through as extra columns that 039 preserves"
+inputs = ["campaign.json", "qc.json", "clonotypes.tsv", "enrichment.tsv"]
+outputs = [
+  "ranked_clonotypes.tsv",
+  "panel.csv",
+  "panel_summary.json",
+]
+
+[container]
+image = "display-repertoire:2026_12_24"
+
+[scripts]
+run = "run.sh"
+
+[params.top_n]
+type = "integer"
+default = 50
+hint = "Number of clonotypes exported as a panel. Does not truncate the full ranked table"
