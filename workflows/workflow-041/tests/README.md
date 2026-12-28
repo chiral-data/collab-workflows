@@ -328,10 +328,12 @@ distinguishes those.
    same order as paired-end — TARGET rank 1 (significant, reproducible), DUPBURST rank 2
    (significant, not reproducible), STICKY rank 3 (enriched 18.3x, correctly not significant).
 5. **Scale is still untested at campaign depth.** The largest run is now **1.6 M real reads**
-   (SRP158510 E1, subsampled), which completed in 2 min 27 s. Dereplication holds every unique
-   sequence in memory at a measured 0.66-0.72 KB per unique — ~3.3 GB at 5 M uniques and ~13 GB
-   at 20 M, against the 8 GB declared in `apps/applications.json`. Full-depth E1 is 31 M reads
-   and has not been run.
+   (SRP158510 E1, subsampled), which completed in 2 min 27 s and produced 929,482 uniques.
+   Dereplication holds every unique sequence in memory at a measured 0.66-0.72 KB per unique —
+   ~3.3 GB at 5 M uniques and ~13 GB at 20 M. `apps/applications.json` now declares **16 GB**,
+   raised from 8 on that measurement, which covers roughly 20-25 M uniques. Full-depth E1 is
+   31 M reads and has not been run, and no run above 1.6 M reads has been measured, so the
+   declaration is an extrapolation from the per-unique cost rather than an observed peak.
 6. **The published image does not exist yet.** It is registered and CI is wired to build it, but
    nothing is at `ghcr.io/chiral-data/display-repertoire:2026_12_24` until this branch merges to
    `main`, or someone dispatches the build workflow for `workflow-041`. The image verified here

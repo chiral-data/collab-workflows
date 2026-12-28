@@ -406,7 +406,7 @@
       "version": "2026_12_24",
       "category": "Antibody Discovery",
       "description": "Antibody display campaign repertoire analysis: QC, dereplication, VDJ annotation or germline-free CDR3 extraction, clonotyping and enrichment",
-      "long_description": "Turns FASTQ from each round of an antibody display selection into a ranked shortlist of clones to express. Bundles fastp for read QC and merging and abstar for VDJ annotation against OGRDB germlines, emitting AIRR Rearrangement records. Only the IG V/D/J alleles are used, and those are OGRDB-sourced (CC0, cleared for commercial use); a build-time check fails the image if any IG V/D/J allele is IMGT-sourced. A second annotation mode cuts the CDR3 out of each read by its flanking FR3 cysteine and FR4 motif and consults no germline at all, which is what lets the pipeline run on a short CDR3 amplicon or on a species with no germline database -- at the cost of every germline-derived field, so that mode exports no panel. CPU only, and no node reaches the network at run time -- abstar's wheels carry the germline databases, so the whole pipeline runs under --network none.",
+      "long_description": "Turns FASTQ from each round of an antibody display selection into a ranked shortlist of clones to express. Bundles fastp for read QC and merging and abstar for VDJ annotation against OGRDB germlines, emitting AIRR Rearrangement records. Only the IG V/D/J alleles are used, and those are OGRDB-sourced (CC0, cleared for commercial use); a build-time check fails the image if any IG V/D/J allele is IMGT-sourced. A second annotation mode cuts the CDR3 out of each read by its flanking FR3 cysteine and FR4 motif and consults no germline at all, which is what lets the pipeline run on a short CDR3 amplicon or on a species with no germline database -- at the cost of every germline-derived field, so that mode exports no panel. CPU only, and no node reaches the network at run time -- abstar's wheels carry the germline databases, so the whole pipeline runs under --network none. The memory figure is set by dereplication, which holds every unique sequence in memory: measured at 0.66-0.72 KB per unique sequence, so 16 GB covers roughly 20-25M uniques. A real eight-sample campaign of 1.6M reads produced 929,482 uniques; a 40M-read campaign may exceed this figure, and the workflow's README states the limit.",
       "base_image": "python:3.12-slim",
       "registry": "ghcr.io/chiral-data",
       "image_path": "/display-repertoire:2026_12_24",
@@ -422,7 +422,7 @@
       ],
       "requirements": {
         "gpu": false,
-        "memory_gb": 8,
+        "memory_gb": 16,
         "cuda_version": null
       },
       "documentation_url": "https://github.com/brineylab/abstar"

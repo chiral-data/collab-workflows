@@ -224,9 +224,12 @@ Defaults are in [`global_params.json`](global_params.json); every one is documen
   invent a partner and does not claim to have found one.
 - **No lineage or SHM analysis.** Synthetic libraries do not somatically hypermutate during
   panning; it would be theatre here.
-- **Dereplication holds every unique sequence in memory.** Accepted by design. Measured at
-  0.66–0.72 KB per unique sequence, which is ~3.3 GB at 5M uniques and ~13 GB at 20M — above
-  the 8 GB declared in `apps/applications.json`. Real campaigns are 1–40M reads.
+- **Dereplication holds every unique sequence in memory.** Accepted by design, and it is what
+  sets the memory figure. Measured at 0.66–0.72 KB per unique sequence: ~3.3 GB at 5M uniques,
+  ~13 GB at 20M. `apps/applications.json` declares **16 GB**, which covers roughly 20–25M
+  uniques. For scale, a real eight-sample campaign of 1.6M reads produced 929,482 uniques. Real
+  campaigns run 1–40M reads, so a deep one can still exceed the declaration — the largest run
+  to date is the 1.6M-read one, and nothing above that has been measured.
 - **`cdr3` mode cannot assign a locus when more than one is declared.** A CDR3 cut out by its
   FR4 motif does not say which locus it came from. `locus` is filled only when the campaign
   declares exactly one, and `chain` is then `unknown` rather than guessed — the matched motif

@@ -39,6 +39,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     empty FASTQs and no explanation; `cdr3_min_read_length` replaces it, and `qc.json` records
     which floor was applied and why.
 
+### Changed
+
+- workflow-041: `memory_gb` raised from 8 to 16 in `apps/applications.json`. Dereplication holds
+  every unique sequence in memory at a measured 0.66-0.72 KB per unique, so 8 GB was already
+  below what a 20 M-unique campaign needs; 16 GB covers roughly 20-25 M. The figure is an
+  extrapolation from the per-unique cost, not an observed peak — the largest run measured is
+  1.6 M reads producing 929,482 uniques — and the long_description and both READMEs now say so,
+  including that a deep 40 M-read campaign can still exceed it.
+
 ### Fixed
 
 - workflow-041: `chain_for_locus` returned `light` for **anything** that was not IGH, so an
