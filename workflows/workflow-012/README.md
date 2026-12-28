@@ -24,6 +24,16 @@ Use this workflow when you have one or more biomolecular sequences (protein, RNA
 
 Do not use this workflow if you want to compare predictions from multiple tools — use workflow-018 (Boltz-2 vs Chai-1 comparison) instead. Do not use this workflow for molecular docking against a known protein structure — use workflow-004 (AutoDock Vina) or workflow-016 (DiffDock-PP). For ADMET property prediction from SMILES, use workflow-014.
 
+## What this workflow sends outside your machine
+
+**By default, node 02 sends every sequence record in your input YAML or FASTA to a third-party server.** `use_msa_server` defaults to `true`, which makes `boltz predict` build each MSA by querying the public ColabFold server at `api.colabfold.com`. The node passes that address explicitly rather than inheriting it from `boltz`. Structures, confidence metrics and reports stay local.
+
+For a published target this is harmless. **For an unpublished sequence it may not be.**
+
+**To avoid it,** set `use_msa_server = false`. Nothing then leaves the machine, at the cost of accuracy: without evolutionary signal the prediction is markedly worse for anything but a well-represented fold. To keep the accuracy without the egress, run your own MMseqs2 server and change `MSA_SERVER_URL` in `02-structure-prediction/`.
+
+The same fact is declared as an `[[external_services]]` section in `02-structure-prediction/.chiral/job.toml`. Nothing reads that section yet.
+
 ## Architecture and data flow
 
 ```text

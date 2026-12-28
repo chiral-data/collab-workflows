@@ -13,15 +13,12 @@ Outputs written to outputs/:
 """
 from __future__ import annotations
 
-import io
 import json
 import os
 import pathlib
 import sys
-import tarfile
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 
 import pdb_utils
@@ -189,61 +186,6 @@ def call_msa_nim_local(sequence: str) -> str:
     print("[01] calling MSA-search NIM (local) …", flush=True)
     result = _nim_post(url, payload, headers)
     return _sanitize_a3m(_merge_a3m(result.get("alignments", {})))
-
-
-def call_msa_colabfold_public(sequence: str) -> str:
-    """Fallback: public api.colabfold.com (rate-limited, for dev/testing only)."""
-    HOST = "https://api.colabfold.com"
-    UA   = "chiral-binder-design/1.0"
-
-    def _post(path, data):
-        req = urllib.request.Request(
-            f"{HOST}/{path}",
-            data=urllib.parse.urlencode(data).encode(),
-            headers={"User-Agent": UA}, method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=120) as r:
-            return json.loads(r.read().decode())
-
-    def _get_json(path):
-        req = urllib.request.Request(f"{HOST}/{path}", headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=120) as r:
-            return json.loads(r.read().decode())
-
-    def _download(ticket):
-        req = urllib.request.Request(
-            f"{HOST}/result/download/{ticket}", headers={"User-Agent": UA}
-        )
-        with urllib.request.urlopen(req, timeout=300) as r:
-            return r.read()
-
-    print("[01] calling ColabFold public API (fallback) …", flush=True)
-    sub = _post("ticket/msa", {"q": f">target\n{sequence}\n", "mode": "env"})
-    tid = sub.get("id")
-    status = sub.get("status")
-    if not tid:
-        raise RuntimeError(f"ColabFold submission failed: {sub}")
-    print(f"[01] ColabFold ticket={tid} status={status}", flush=True)
-    waited = 0
-    while status in ("PENDING", "RUNNING", "UNKNOWN", None):
-        time.sleep(10)
-        waited += 10
-        if waited > 900:
-            raise RuntimeError("ColabFold timed out after 900s")
-        status = _get_json(f"ticket/{tid}").get("status")
-        print(f"[01]   … {waited}s status={status}", flush=True)
-    if status != "COMPLETE":
-        raise RuntimeError(f"ColabFold ended with status={status}")
-    tar_bytes = _download(tid)
-    parts = []
-    with tarfile.open(fileobj=io.BytesIO(tar_bytes)) as tf:
-        for m in sorted(tf.getmembers(), key=lambda m: m.name):
-            if m.name.endswith(".a3m"):
-                parts.append(tf.extractfile(m).read().decode(errors="replace"))
-    if not parts:
-        raise RuntimeError("no .a3m in ColabFold result tar")
-    merged = "\n".join(p.rstrip("\n") for p in parts) + "\n"
-    return _sanitize_a3m(merged)
 
 
 def call_msa(sequence: str) -> str:

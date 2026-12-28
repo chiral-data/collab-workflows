@@ -12,3 +12,15 @@ run = "run.sh"
 type = "string"
 default = "P69905"
 hint = "UniProt accession ID (e.g. P69905 for human hemoglobin alpha chain)"
+
+# Declares, rather than blocks, what leaves the machine. See
+# AI_WORKFLOW_GUIDE.md section 1.6.
+[[external_services]]
+name  = "UniProt"
+host  = "rest.uniprot.org"
+sends = ["UniProt accession"]
+
+[[external_services]]
+name  = "RCSB PDB"
+host  = "files.rcsb.org"
+sends = ["PDB ID"]

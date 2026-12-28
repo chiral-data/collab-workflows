@@ -12,3 +12,10 @@ image = "ghcr.io/chiral-data/pocketeer:2025_12_08"
 
 [scripts]
 run = "run.sh"
+
+# Declares, rather than blocks, what leaves the machine. See
+# AI_WORKFLOW_GUIDE.md section 1.6.
+[[external_services]]
+name  = "RCSB PDB"
+host  = "files.rcsb.org"
+sends = ["PDB IDs"]

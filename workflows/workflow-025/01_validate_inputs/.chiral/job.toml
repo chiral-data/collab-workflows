@@ -9,3 +9,15 @@ image = "vina-gnina-pipeline:latest"
 
 [scripts]
 run = "run.sh"
+
+# Declares, rather than blocks, what leaves the machine. See
+# AI_WORKFLOW_GUIDE.md section 1.6.
+[[external_services]]
+name  = "RCSB PDB file service"
+host  = "files.rcsb.org"
+sends = ["receptor PDB ID", "co-crystal ligand ID"]
+
+[[external_services]]
+name  = "RCSB PDB data API"
+host  = "data.rcsb.org"
+sends = ["receptor PDB ID"]

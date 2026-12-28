@@ -26,6 +26,16 @@ Use this workflow when you have a protein sequence (50–2500 amino acids) and n
 
 Do not use this workflow if you already have an experimental structure — use the experimental model directly instead. For sequences longer than 2500 residues, colabfold_batch will fail validation; contact the dev team to discuss chunking strategies. If you need energy-minimized (relaxed) structures, this workflow produces unrelaxed PDBs only. For binding affinity estimation after structure prediction, chain into workflow-025.
 
+## What this workflow sends outside your machine
+
+**By default, node 02 sends your input sequences to a third-party server.** `msa_mode` defaults to `mmseqs2_uniref_env`, which builds each MSA by querying the public ColabFold server at `host_url`, which itself defaults to `https://api.colabfold.com`. Every sequence record in your input FASTA goes out. Coordinates, confidence scores and figures stay local.
+
+For a published target this is harmless. **For an unpublished sequence it may not be.**
+
+**To avoid it,** either set `host_url` to an MMseqs2 server you run yourself, which keeps the accuracy, or set `msa_mode = "single_sequence"`, which sends nothing but is significantly less accurate — see [`msa_mode`](#msa_mode) for that trade-off. Note that `use_templates = true` also queries `host_url`, so `single_sequence` alone leaves the machine silent only while templates stay off.
+
+The same fact is declared in machine-readable form as an `[[external_services]]` section in `02_predict/.chiral/job.toml`. Nothing reads that section yet; it is there so the egress travels with the node rather than only with this document.
+
 ## Architecture and data flow
 
 ```text

@@ -18,4 +18,5 @@ such as cancellation.
 - `stderr_every` (default 0, off): prints `stderr <k>` on stderr for every
   multiple `k` of this value.
 
-Not for `main`: `main` feeds the production Blueprints list.
+Test only. `.chiral/workflow.toml` sets `test_only = true`, so the Blueprints
+list shows this workflow only where test Blueprints are enabled.

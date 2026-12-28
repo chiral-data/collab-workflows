@@ -47,3 +47,11 @@ hint = "MSA server URL (--host-url flag)"
 type = "integer"
 default = 300
 hint = "Server timeout in seconds"
+
+# Declares, rather than blocks, what leaves the machine. Deliberately no `when`:
+# any mmseqs2_* msa_mode or use_templates=true queries host_url. See the README
+# section "What this workflow sends outside your machine".
+[[external_services]]
+name  = "ColabFold MSA server"
+host  = "api.colabfold.com"
+sends = ["input protein sequences"]

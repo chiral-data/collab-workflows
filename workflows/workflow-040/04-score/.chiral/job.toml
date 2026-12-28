@@ -1,0 +1,22 @@
+name = "Score Designs"
+description = "Self-consistency RMSD and fold confidence per design, merged with workflow-037's generation metrics by name. Decides the row order: numeric by design name, with designs workflow-037 flagged as sterically clashing sunk below the rest. Sunk is not failed -- `passes` is what the thresholds decided and a clashing design can pass them, because the monomer prediction never sees the target. 037's flag does not gate here: design_metrics.json is an optional input, so a threshold built on it would admit everything whenever the file is absent"
+inputs = [
+  "design_inventory.json",
+  "design_metrics.json",
+  "*_scores_rank_*.json",
+  "*_rank_*.pdb",
+  "prediction_manifest.json",
+]
+outputs = [
+  "design_scores.json",
+  "design_scores.csv",
+]
+
+[container]
+image = "colabfold:2026_10_08"
+
+[resources]
+gpu = "none"
+
+[scripts]
+run = "run.sh"

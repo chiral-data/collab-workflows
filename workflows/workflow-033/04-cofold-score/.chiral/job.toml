@@ -10,3 +10,11 @@ image = "binder_design:2026_06_28"
 
 [scripts]
 run = "run.sh"
+
+# Declares, rather than blocks, what leaves the machine. See the workflow README
+# section "What this workflow sends outside your machine".
+[[external_services]]
+name  = "NVIDIA hosted Boltz-2 NIM"
+host  = "health.api.nvidia.com"
+sends = ["binder sequences", "target sequence", "target MSA"]
+when  = { param = "nim_mode", equals = "hosted" }
