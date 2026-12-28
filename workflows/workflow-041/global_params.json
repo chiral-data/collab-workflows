@@ -1,0 +1,16 @@
+{
+  "input_file": "input_files/campaign_manifest.csv",
+  "reads_dir": "input_files/reads",
+  "library_format": "vhh",
+  "germline_db": "human",
+  "loci": "IGH",
+  "clonotype_definition": "cdr3_aa_vj",
+  "min_count": 5,
+  "min_merge_rate": 0.5,
+  "fdr_alpha": 0.05,
+  "top_n": 50,
+  "min_length": 150,
+  "threads": 0,
+  "scfv_min_merged_length": 600,
+  "max_constant_fraction": 0.01
+}
