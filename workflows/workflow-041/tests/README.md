@@ -1,13 +1,13 @@
 # workflow-041 tests
 
 Three suites, in increasing cost. All three pass **inside the built image, with the network
-off**, as of **2026-12-27**.
+off**, as of **2026-12-28**.
 
 | Suite | Needs | Result |
 |---|---|---|
-| `test_logic.py` | stdlib + scipy | **130 checks, 0 failed** |
-| `test_mutations.py` | stdlib + scipy + polars | **23 mutations caught, 0 escaped** |
-| `test_end_to_end.py` | abstar 1.1.0, fastp 1.4.0 | **52 checks, 0 failed** |
+| `test_logic.py` | stdlib + scipy | **162 checks, 0 failed** |
+| `test_mutations.py` | stdlib + scipy + polars | **29 mutations caught, 0 escaped** |
+| `test_end_to_end.py` | abstar 1.1.0, fastp 1.4.0 | **80 checks, 0 failed** |
 
 ```bash
 python3 tests/test_logic.py        # the reasoning, no external tools
@@ -95,6 +95,18 @@ planted clones land where `input_files/truth.json` says they must.
 `specificity_evidence = round0_only` reaches *every* artifact, including every exported panel
 row, and that enrichment is still computed rather than withheld. The failure this guards
 against is the quiet one: a panel that looks identical to a controlled campaign's.
+
+**C — the constant-region guard.** Needs polars, so it lives in this suite rather than
+`test_logic.py`. Asserts the licensing guard cannot silently no-op, and that a partial
+annotation failure is counted honestly.
+
+**D — `cdr3` mode on a short CDR3 amplicon.** The fixture is cut to the real SRP158510
+geometry: conserved cysteine, CDR3, FR4 motif, single-end, nothing else — the shape `vdj` mode
+annotated 0 of 2000 real reads from. What the 27 checks pin is not that the mode runs but that
+it claims nothing it did not measure: no V or J gene populated anywhere, no panel row for a
+construct nobody can express, the 5' anchoring on every annotation, clonotype and ranked row,
+`chain` reported as `unknown` rather than guessed where the locus is not known, and the planted
+clones still recovered by motif extraction alone.
 
 ## Defects this suite found while it was being written
 
@@ -184,6 +196,9 @@ replicates, which are two of the three evidence axes node 06 computes.
 the FR4 `WGQG` motif — so they cover CDR H3 and FR4 and stop. There is no FR1-FR3 for a V-gene
 assignment. The study amplified the CDR H3 region alone; this pipeline needs the V region.
 
+> This probe is what led to `cdr3` mode. The same dataset now runs end to end — see "CDR3-only
+> mode, and the first real campaign" below.
+
 **Node 04 behaved correctly**, which was worth confirming rather than assuming: it exits 1 with
 `no sequence produced a CDR3. ... Check that the reads are full variable domains and that loci
 match the library` — the right node, and a message naming the actual cause. It does not reach
@@ -197,7 +212,12 @@ the separate no-CDR3 guard caught the *complete* failure, and a marginal amplico
 partially, not completely. Fixed; three checks in scenario C pin it, verified to fail against the
 pre-fix code.
 
-### Why no public dataset fits yet
+### Why no public dataset fitted `vdj` mode
+
+**This section is what `cdr3` mode was built in answer to.** All three blockers below are
+blockers for `vdj` mode; the second one no longer stops the pipeline, because SRP158510 now runs
+end to end in `cdr3` mode. The other two would also run in that mode, and neither has been
+tried.
 
 abstar bundles germlines for `human`, `balbc`, `c57bl6`, `human+c57bl6` and `macaque` — and
 nothing else. Most public display data is none of those.
@@ -205,36 +225,113 @@ nothing else. Most public display data is none of those.
 | Dataset | Structure | Why it does not work |
 |---|---|---|
 | [PRJNA1507317](https://pmc.ncbi.nlm.nih.gov/articles/PMC13702184) | R0-R4, five rounds, paired 2x200 nt, ssDNA/dsDNA duplicate of each round | *Gallus gallus* — no chicken germline database |
-| [SRP158510](https://academic.oup.com/bioinformatics/article/36/7/2126/5645171) | R1/R2/R3 target, R1/R2/R3 `_mock` control, A/B replicates | 76 nt reads covering CDR H3 and FR4 only |
+| [SRP158510](https://academic.oup.com/bioinformatics/article/36/7/2126/5645171) | R1/R2/R3 target, R1/R2/R3 `_mock` control, A/B replicates | 76 nt reads covering CDR H3 and FR4 only — **runs in `cdr3` mode** |
 | [PRJEB90877](https://pmc.ncbi.nlm.nih.gov/articles/PMC12885427) | Nanobody panning rounds 1 and 2, paired | Camelid VHH — no camelid germline database; no R0, no control |
 
-What Tier 2 needs is a human, mouse or macaque library amplified across the **full** V region —
-2x250 or 2x300 paired reads that merge to span FR1-FR4 — with an input/R0 sample and ideally a
-mock arm. The structure of SRP158510 with the amplicon of PRJNA1507317 would be ideal. That
-combination was not found in public data.
+What Tier 2 **for `vdj` mode** needs is a human, mouse or macaque library amplified across the
+**full** V region — 2x250 or 2x300 paired reads that merge to span FR1-FR4 — with an input/R0
+sample and ideally a mock arm. The structure of SRP158510 with the amplicon of PRJNA1507317
+would be ideal. That combination was not found in public data, which is the finding that
+motivated `cdr3` mode rather than a longer search.
+
+## CDR3-only mode, and the first real campaign (2026-12-28)
+
+The dataset survey below rejected all three public campaigns for two reasons: abstar has no
+germline database for the species, or the reads carry no FR1-FR3 to assign a V gene from.
+Neither reason is incidental — between them they describe most public display data — so node 04
+gained a second mode that needs neither. `annotation_mode = cdr3` cuts the CDR3 out by its
+flanking FR3 cysteine and FR4 motif and consults no germline at all.
+
+**It was then run on a real campaign, end to end.** This is the first time any part of this
+pipeline past node 04 has seen a read from a sequencer.
+
+**The campaign.** The E1 arm of [SRP158510](https://academic.oup.com/bioinformatics/article/36/7/2126/5645171),
+eight runs, reconstructed from the SRA `experiment_title` field, which is where that study's
+design actually lives (`sample_title` is `Viral sample from Inovirus` for all twenty runs):
+
+| Sample | Accession | Round | Arm | Replicate |
+|---|---|---|---|---|
+| E1_R1 | SRR7726452 | 1 | target | 1 |
+| E1_R2 | SRR7726449 | 2 | target | 1 |
+| E1_R2_rep | SRR7726447 | 2 | target | 2 |
+| E1_R3 | SRR7726461 | 3 | target | 1 |
+| E1_R3_rep | SRR7726448 | 3 | target | 2 |
+| E1_R1_mock | SRR7726464 | 1 | control | 1 |
+| E1_R2_mock | SRR7726463 | 2 | control | 1 |
+| E1_R3_mock | SRR7726465 | 3 | control | 1 |
+
+Each run was truncated to its **first 200,000 reads** — 1.6 M reads in total, against 31 M at
+full depth. That is a subsample and not a random one, so it is a structural check, not a
+reproduction of the study's numbers. Scale remains gap 5.
+
+**What the pipeline did.** 929,482 unique sequences after dereplication; **488,214 CDR3s
+extracted (52.5%)**, of which 404,813 were cysteine-anchored and 83,401 bounded by the read
+start. The 441,268 failures were 439,836 with no FR4 motif, 1,030 refused as ambiguous between
+two cysteine-anchored segments and 402 ambiguous between unanchored ones. 378,526 clonotypes;
+13,333 above the count floor; **546 significant against the mock arm** at FDR 0.05. 2 min 27 s
+wall clock for the whole eight-sample run.
+
+**The biology came out right, which is the part that could not have been faked.** Diversity
+collapses in the target arm and stays flat in the mock, which is the signature of a selection
+that bit:
+
+| Sample | Clonotypes | Evenness | Top clone |
+|---|---|---|---|
+| r1_target_1 | 67,018 | 0.967 | 1.3% |
+| r2_target_1 | 48,196 | 0.922 | 1.2% |
+| r3_target_1 | 18,577 | 0.746 | 9.2% |
+| r3_target_2 | 11,335 | 0.455 | **20.6%** |
+| r1_control_1 | 91,208 | 0.989 | 1.5% |
+| r2_control_1 | 73,851 | 0.979 | 2.0% |
+| r3_control_1 | 61,662 | 0.971 | 2.1% |
+
+**And an independent check on the anchoring fell out of it.** Every one of the top ten ranked
+CDR3s begins `AR` — `ARGKSLYGQE…`, `ARHKPQAKSY…`, `ARGKRWSRRY…` — which is the canonical start
+of a CDR H3 immediately after IGHV's `…YYC-AR`. Nothing in `cdr3` mode knows that: there is no
+germline, no V gene and no framework in play. The cysteine anchor finding the right boundary is
+what puts those two residues at position 1, and it is corroboration from outside the code.
+
+The top ten are all cysteine-anchored, all significant against the mock, and all reproducible
+across both R3 replicates, with enrichment from 1,891x to 14,497x. 11 of the top 50 are
+`frame_start` rather than `cys_trp`, so the anchor distinction is not academic — it is visible
+on the rows a user would act on. `panel.csv` came out with its header and no rows, and
+`panel_withheld_reason` explains it, as designed.
+
+**What this does not establish.** The study's own answers are not known to us, so this is not a
+recall measurement against a published hit list — the pipeline reproducing a panning signature
+is evidence it is wired correctly, not evidence its ranking is right. `vdj` mode still has never
+analysed a real campaign. And the 47.5% of uniques with no FR4 motif are unexplained: they may
+be off-target amplification, primer dimer, or reads whose motif was mutated, and nothing here
+distinguishes those.
 
 ## Known gaps
 
-1. **No real campaign has been analysed end to end.** Every number in the suites came from
-   synthetic reads whose answer was planted. Real reads have now been put through node 04 (see
-   "The real-data probe" above), which refused them for a good reason, but no real campaign has
-   reached node 08. Tier 2 of the verification plan — re-analysing a published display dataset with
-   a known outcome — is not done, and no dataset has been chosen.
+1. **Partly closed: a real campaign has been analysed end to end in `cdr3` mode only.** The E1
+   arm of SRP158510 ran all eight nodes and reproduced a panning signature (see "CDR3-only mode,
+   and the first real campaign" above). What remains open: **`vdj` mode has still never seen a
+   real campaign** — every number for it came from synthetic reads whose answer was planted — and
+   even in `cdr3` mode this was a structural check against a study whose own hit list we do not
+   have, not a recall measurement. Tier 2 proper, re-analysing a published dataset with a known
+   outcome, is still not done.
 2. **No IgBLAST cross-check.** The abstar backend is justified by reasoning and by the planted
    fixtures, not by agreement with the field-standard annotator on real data.
 3. **scFv and Fab paths are untested.** Both are implemented and both export single-chain rows,
    but every fixture is VHH. Node 02's linker-span measurement has been unit-tested and never
    run on scFv reads. A fixture would need VH-linker-VL constructs, and what abstar should
    return for a read spanning two V genes is a question to settle before asserting an answer —
-   so this stays open rather than being closed with a guessed expectation.
+   so this stays open rather than being closed with a guessed expectation. `cdr3` mode's
+   light-chain `F-G-x-G` motif is unit-tested on a hand-built read and has never been run on
+   light-chain data either.
 4. ~~Single-end campaigns are untested.~~ **Closed.** `make_campaign.py --single-end` writes R1
    only with an empty `r2` column, and the whole pipeline has been run on it in the image: node
    02 reports `paired: False` and `merge_rate: None`, and the planted answers come out in the
    same order as paired-end — TARGET rank 1 (significant, reproducible), DUPBURST rank 2
    (significant, not reproducible), STICKY rank 3 (enriched 18.3x, correctly not significant).
-5. **Scale is untested.** The largest run was ~32,000 read pairs. Dereplication holds every
-   unique sequence in memory, which is the design's accepted cost, but the memory profile of a
-   40 M-read campaign has not been measured.
+5. **Scale is still untested at campaign depth.** The largest run is now **1.6 M real reads**
+   (SRP158510 E1, subsampled), which completed in 2 min 27 s. Dereplication holds every unique
+   sequence in memory at a measured 0.66-0.72 KB per unique — ~3.3 GB at 5 M uniques and ~13 GB
+   at 20 M, against the 8 GB declared in `apps/applications.json`. Full-depth E1 is 31 M reads
+   and has not been run.
 6. **The published image does not exist yet.** It is registered and CI is wired to build it, but
    nothing is at `ghcr.io/chiral-data/display-repertoire:2026_12_24` until this branch merges to
    `main`, or someone dispatches the build workflow for `workflow-041`. The image verified here

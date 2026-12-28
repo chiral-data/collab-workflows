@@ -33,6 +33,15 @@ def load(node):
     return module
 
 
+def load_file(name):
+    """Load a module from tests/ itself, for helpers the fixtures depend on."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+    spec = importlib.util.spec_from_file_location(f"tests_{name[:-3]}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def check(label, condition, detail=""):
     global PASSED
     if condition:
@@ -232,12 +241,109 @@ check("04 tie columns are carried, not dropped", "v_call_ties" in n04.KEEP_COLUM
 check("04 tie columns are flattened for CSV", set(n04.LIST_COLUMNS) <= set(n04.KEEP_COLUMNS))
 check("04 required columns are a subset of kept", set(n04.REQUIRED_COLUMNS) <= set(n04.KEEP_COLUMNS))
 
+# ---- cdr3 mode: the motif rule --------------------------------------------------------------
+check("04 translate reads the standard code", n04.translate("ATGTGGGGCCAAGGC") == "MWGQG")
+check("04 translate marks stops", n04.translate("ATGTAA") == "M*")
+check("04 translate marks an N codon X, not a guess", n04.translate("ATGNTG") == "MX")
+check("04 translate ignores a partial trailing codon", n04.translate("ATGTG") == "M")
+check("04 reverse_complement round-trips", n04.reverse_complement(n04.reverse_complement("ACGTN")) == "ACGTN")
+check("04 reverse_complement is not just a reverse", n04.reverse_complement("AAAA") == "TTTT")
+check("04 IGH searches the Trp motif", n04.motifs_for_loci(["IGH"]) == ["WG.G"])
+check("04 light loci collapse to one Phe motif", n04.motifs_for_loci(["IGK", "IGL"]) == ["FG.G"])
+check("04 both chains search both motifs", n04.motifs_for_loci(["IGH", "IGK"]) == ["WG.G", "FG.G"])
+check("04 an unknown locus contributes no motif", n04.motifs_for_loci(["TRB"]) == [])
+
+# The real read that defeated vdj mode: SRR7726452 (SRP158510, E1_R1 target), 76 nt of CDR H3
+# plus FR4 with no FR1-FR3. vdj mode annotated 0 of 2000 such reads; this is the case the mode
+# exists for, so the expected CDR3 is written out in full rather than described.
+_real = "NGTATATTGCGCGCGTGACCCGGGTCATCAGACTGACTGGGCTGACTGGGACGACTTCGACTACTGGGGTCAAGGC"
+_rec, _why = n04.extract_cdr3(_real, ["WG.G"], 5, 40)
+check(
+    "04 the real SRR7726452 read yields its CDR H3",
+    _rec is not None and _rec["cdr3_aa"] == "ARDPGHQTDWADWDDFDY",
+    f"got {_rec and _rec['cdr3_aa']!r}, reason {_why!r}",
+)
+check(
+    "04 that read's 5' boundary is the conserved cysteine",
+    _rec is not None and _rec["cdr3_anchor"] == "cys_trp",
+    f"got {_rec and _rec['cdr3_anchor']!r}",
+)
+check("04 the matched motif is recorded", _rec is not None and _rec["cdr3_motif"] == "WGQG")
+check(
+    "04 the CDR3 nucleotides are the segment, not the whole read",
+    _rec is not None and n04.translate(_rec["cdr3_nt"]) == "ARDPGHQTDWADWDDFDY",
+)
+
+# A read with no FR4 motif at all is a stated failure, not an empty success.
+_none, _why = n04.extract_cdr3("ATGATGATGATGATGATGATGATG", ["WG.G"], 5, 40)
+check("04 no FR4 motif is a named reason", _none is None and _why == "no_fr4_motif", f"got {_why!r}")
+
+# A light-chain read is invisible unless its motif was asked for — node 01 warns about exactly
+# this when a Fab campaign declares IGH alone.
+_light_nt = "TGTCAGCAGTATGATAATCTGCCGCTGACCTTTGGCCAGGGC"   # C QQYDNLPLT FGQG
+_hit_h, _ = n04.extract_cdr3(_light_nt, ["WG.G"], 5, 40)
+_hit_l, _ = n04.extract_cdr3(_light_nt, ["FG.G"], 5, 40)
+check("04 a light-chain read is missed by the heavy motif", _hit_h is None)
+check(
+    "04 a light-chain read is found by the Phe motif",
+    _hit_l is not None and _hit_l["cdr3_aa"] == "QQYDNLPLT",
+    f"got {_hit_l and _hit_l['cdr3_aa']!r}",
+)
+
+# No cysteine in range: the segment is bounded by the read, and says so.
+_unanchored_nt = "GATAATCTGCCGCTGACCTGGGGCCAAGGC"   # DNLPLT WGQG, no C upstream
+_ua, _ = n04.extract_cdr3(_unanchored_nt, ["WG.G"], 5, 40)
+check(
+    "04 a read with no cysteine is anchored at the read start",
+    _ua is not None and _ua["cdr3_anchor"] == "frame_start" and _ua["cdr3_aa"] == "DNLPLT",
+    f"got {_ua and (_ua['cdr3_aa'], _ua['cdr3_anchor'])}",
+)
+
+# An unanchored segment longer than max_length is refused rather than trimmed to look plausible:
+# a read that long does contain FR3, so the cysteine should have been found.
+_long, _why = n04.extract_cdr3("GAT" * 30 + "TGGGGCCAAGGC", ["WG.G"], 5, 10)
+check(
+    "04 an over-long unanchored segment is refused, not truncated",
+    _long is None, f"got {_long and _long['cdr3_aa']!r}",
+)
+
+# Two different cysteine-anchored segments is genuine ambiguity. Picking one would be the
+# fabricated certainty this node exists to avoid.
+_amb_nt = "TGTGATAATCTGTGGGGCCAAGGC" + "TGTGCGCGTTATTATTGGGGCAAAGGC"
+_ambig, _why = n04.extract_cdr3(_amb_nt, ["WG.G"], 3, 40)
+check(
+    "04 two different anchored segments are refused as ambiguous",
+    _ambig is None and _why.startswith("ambiguous_"),
+    f"got {_ambig and _ambig['cdr3_aa']!r}, reason {_why!r}",
+)
+
+# A stop codon inside the candidate means the wrong frame, so that frame contributes nothing.
+check(
+    "04 a segment containing a stop codon is not a CDR3",
+    all("*" not in c["cdr3_aa"] for c in n04.cdr3_candidates(_real, ["WG.G"], 5, 40)),
+)
+check(
+    "04 cdr3 mode declares the fields it cannot fill",
+    set(n04.CDR3_MODE_COLUMNS) > set(n04.KEEP_COLUMNS) and "cdr3_anchor" in n04.CDR3_MODE_COLUMNS,
+)
+
 # ---------------------------------------------------------------- node 05
 n05 = load("05-clonotype")
 
 _row = {"cdr3_aa": "ARWGY", "v_gene": "IGHV3-23", "j_gene": "IGHJ4"}
 check("05 cdr3_aa_vj keys on CDR3 plus V and J", n05.clonotype_key(_row, "cdr3_aa_vj") == ("ARWGY", "IGHV3-23", "IGHJ4"))
 check("05 cdr3_aa keys on CDR3 alone", n05.clonotype_key(_row, "cdr3_aa") == ("ARWGY",))
+check("05 an empty anchor is empty, not invented", n05.resolve_anchor([{"cdr3_anchor": ""}]) == "")
+check(
+    "05 a single anchor value carries through",
+    n05.resolve_anchor([{"cdr3_anchor": "cys_trp"}, {"cdr3_anchor": "cys_trp"}]) == "cys_trp",
+)
+check(
+    "05 disagreeing members are 'mixed', not the majority",
+    n05.resolve_anchor(
+        [{"cdr3_anchor": "cys_trp"}, {"cdr3_anchor": "cys_trp"}, {"cdr3_anchor": "frame_start"}]
+    ) == "mixed",
+)
 check("05 a missing CDR3 has no key", n05.clonotype_key({"cdr3_aa": ""}, "cdr3_aa") is None)
 check("05 CDR3 is upper-cased before keying", n05.clonotype_key({"cdr3_aa": "arw"}, "cdr3_aa") == ("ARW",))
 check(
@@ -382,6 +488,13 @@ check(
 # ---------------------------------------------------------------- node 07
 n07 = load("07-rank-and-export")
 
+check("07 IGH is heavy", n07.chain_for_locus("IGH") == "heavy")
+check("07 IGK and IGL are light", n07.chain_for_locus("IGK") == "light" and n07.chain_for_locus("IGL") == "light")
+# This returned "light" for anything that was not IGH, which turned cdr3 mode's deliberately
+# empty locus into a light-chain claim on every ranked row.
+check("07 an empty locus is unknown, not light", n07.chain_for_locus("") == "unknown")
+check("07 an unrecognised locus is unknown, not light", n07.chain_for_locus("IGZ") == "unknown")
+
 check(
     "07 a dead replicate does not make a one-replicate burst reproducible",
     not n07.is_reproducible({"replicate_concordance": _dead_result}),
@@ -482,6 +595,24 @@ _traj = n08.build_trajectories(
     [{"clonotype_id": "c1", "sample_id": "r1_target_1", "count": "5"}], _samples, ["c1"]
 )
 check("08 trajectories are built per clonotype", _traj and _traj[0][0] == "c1")
+
+# ---------------------------------------------------------------- the fixture builder
+# The CDR3-amplicon cutter decides what scenario D is actually testing, so a silent bug in it
+# would quietly turn that scenario into a test of something else. It is pure and needs no abstar.
+_mc = load_file("make_campaign.py")
+check(
+    "fixture the amplicon spans cysteine, CDR3 and FR4",
+    _mc.cdr3_amplicon("AAACCCTGTGCGCGTGATTATTGGGGCCAAGGCACC", "GCGCGTGATTAT")
+    == "TGTGCGCGTGATTATTGGGGCCAAGGC",
+)
+check(
+    "fixture a CDR3 that is not in the sequence yields no amplicon",
+    _mc.cdr3_amplicon("AAACCCTGTGCGCGT", "TTTTTT") is None,
+)
+check(
+    "fixture a CDR3 too close to an end yields no amplicon, not a truncated one",
+    _mc.cdr3_amplicon("TGTGCGCGT", "GCGCGT") is None,
+)
 
 # ---------------------------------------------------------------- report
 print()

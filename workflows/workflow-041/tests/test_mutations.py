@@ -527,6 +527,168 @@ mutation(
 )
 
 # ---------------------------------------------------------------------------
+# cdr3 mode. The motif rule has no germline database behind it to catch a mistake, so each
+# piece of it is broken here and the suite is required to notice.
+
+# The real read from SRR7726452 that vdj mode could not annotate. Every invariant below is
+# evaluated against it, because it is the case the mode exists for.
+REAL_CDR3_READ = "NGTATATTGCGCGCGTGACCCGGGTCATCAGACTGACTGGGCTGACTGGGACGACTTCGACTACTGGGGTCAAGGC"
+REAL_CDR3_AA = "ARDPGHQTDWADWDDFDY"
+
+
+def _real_read_still_extracts(module):
+    record, _ = module.extract_cdr3(REAL_CDR3_READ, module.motifs_for_loci(["IGH"]), 5, 40)
+    return record is not None and record["cdr3_aa"] == REAL_CDR3_AA
+
+
+def _mut_heavy_motif_is_light():
+    """Point IGH at the light-chain FR4 motif.
+
+    The motif table is the entire 3' anchor. Mis-specified, every heavy-chain read fails
+    extraction and the node reports an honest-looking zero, because nothing else in cdr3 mode
+    knows what a heavy chain looks like.
+    """
+    module = load("04-annotate")
+    module.FR4_MOTIFS = dict(module.FR4_MOTIFS, IGH="FG.G")
+    return module
+
+
+mutation(
+    "04 the heavy-chain FR4 motif is wrong (cdr3 mode has no germline to catch it)",
+    _mut_heavy_motif_is_light,
+    _real_read_still_extracts,
+)
+
+
+def _mut_tryptophan_untranslated():
+    """Stop translating TGG as Trp, so the W of W-G-x-G never appears."""
+    module = load("04-annotate")
+    module.CODON_TABLE = dict(module.CODON_TABLE, TGG="X")
+    return module
+
+
+mutation(
+    "04 the codon table stops translating Trp",
+    _mut_tryptophan_untranslated,
+    _real_read_still_extracts,
+)
+
+
+def _mut_ambiguity_resolved_by_picking():
+    """Resolve two equally good segments by taking the first instead of refusing.
+
+    This is the defect the refusal exists to prevent: one of two candidate CDR3s is reported as
+    the answer with nothing marking it as a choice, and it then flows into a clonotype, a
+    frequency and a rank as though it had been measured.
+    """
+    module = load("04-annotate")
+
+    def picking(nucleotides, patterns, min_length, max_length):
+        candidates = module.cdr3_candidates(nucleotides, patterns, min_length, max_length)
+        if not candidates:
+            return None, "no_fr4_motif"
+        return candidates[0], None
+
+    module.extract_cdr3 = picking
+    return module
+
+
+def _ambiguous_read_is_refused(module):
+    ambiguous = "TGTGATAATCTGTGGGGCCAAGGC" + "TGTGCGCGTTATTATTGGGGCAAAGGC"
+    record, reason = module.extract_cdr3(ambiguous, ["WG.G"], 3, 40)
+    return record is None and (reason or "").startswith("ambiguous_")
+
+
+mutation(
+    "04 an ambiguous CDR3 is resolved by picking one",
+    _mut_ambiguity_resolved_by_picking,
+    _ambiguous_read_is_refused,
+)
+
+
+def _mut_unanchored_segment_truncated():
+    """Trim an over-long unanchored segment to max_length instead of rejecting it.
+
+    A read long enough to hold FR3 but with no cysteine found is evidence that the extraction
+    went wrong. Trimming it to a plausible length hides that: the result looks like a CDR3 of
+    exactly the maximum allowed length, which is the shape of an artefact, not of a repertoire.
+    """
+    module = load("04-annotate")
+    original = module.cdr3_candidates
+
+    def truncating(nucleotides, patterns, min_length, max_length):
+        found = original(nucleotides, patterns, min_length, max_length)
+        if found:
+            return found
+        # Re-run with no upper bound, then trim — the exact shortcut the real code refuses.
+        loose = original(nucleotides, patterns, min_length, 10_000)
+        for candidate in loose:
+            candidate["cdr3_aa"] = candidate["cdr3_aa"][-max_length:]
+        return loose
+
+    module.cdr3_candidates = truncating
+    return module
+
+
+def _overlong_unanchored_is_refused(module):
+    record, _ = module.extract_cdr3("GAT" * 30 + "TGGGGCCAAGGC", ["WG.G"], 5, 10)
+    return record is None
+
+
+mutation(
+    "04 an over-long unanchored segment is trimmed into looking plausible",
+    _mut_unanchored_segment_truncated,
+    _overlong_unanchored_is_refused,
+)
+
+
+def _mut_anchor_collapses_to_majority():
+    """Report the commonest 5' anchor instead of 'mixed'.
+
+    Only a cys_trp segment is an IMGT CDR3. A clonotype whose members disagree reported as
+    'cys_trp' by majority tells a reader the boundary is germline-defined when for some of its
+    reads it is the amplification primer.
+    """
+    module = load("05-clonotype")
+
+    def majority(members):
+        anchors = [m.get("cdr3_anchor", "") for m in members if m.get("cdr3_anchor")]
+        if not anchors:
+            return ""
+        return max(set(anchors), key=anchors.count)
+
+    module.resolve_anchor = majority
+    return module
+
+
+mutation(
+    "05 a clonotype with disagreeing 5' anchors reports the majority",
+    _mut_anchor_collapses_to_majority,
+    lambda m: m.resolve_anchor(
+        [{"cdr3_anchor": "cys_trp"}, {"cdr3_anchor": "cys_trp"}, {"cdr3_anchor": "frame_start"}]
+    ) == "mixed",
+)
+
+
+def _mut_unknown_locus_is_light():
+    """Restore the old behaviour: anything that is not IGH is a light chain.
+
+    cdr3 mode leaves `locus` empty whenever the campaign declared more than one, because a CDR3
+    cut out by its FR4 motif does not say which locus it came from. Defaulting to light turns
+    that deliberate silence into a chain assignment on every ranked row.
+    """
+    module = load("07-rank-and-export")
+    module.chain_for_locus = lambda locus: "heavy" if (locus or "").upper() in module.HEAVY_LOCI else "light"
+    return module
+
+
+mutation(
+    "07 an unknown locus is called a light chain",
+    _mut_unknown_locus_is_light,
+    lambda m: m.chain_for_locus("") == "unknown",
+)
+
+# ---------------------------------------------------------------------------
 print()
 for escape in ESCAPED:
     print(f"ESCAPED: {escape}")

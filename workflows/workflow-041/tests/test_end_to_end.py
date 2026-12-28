@@ -185,6 +185,13 @@ def scenario_a(work):
     check("A the report states the specificity evidence", "Specificity evidence: control_arm" in html)
     check("A the report names the UMI limitation", "UMIs are not used" in html)
     check("A the report is self-contained", "http://" not in html.replace("http://www.w3.org", ""))
+    # The column holds `baseline_freq`, which node 06 falls back to the first selected round for
+    # when a campaign has no naive library -- the exact case the field was renamed for. Heading it
+    # "Round-0 freq" promised a round the number need not come from.
+    check(
+        "A the baseline column is headed for what it holds, not for round 0",
+        "<th>Baseline freq</th>" in html and "Round-0 freq" not in html,
+    )
 
 
 def scenario_b(work):
@@ -308,11 +315,140 @@ def scenario_c():
     )
 
 
+def scenario_d(work):
+    """A whole campaign through cdr3 mode, on the amplicon shape that defeated vdj mode.
+
+    The fixture is cut to the real SRP158510 geometry -- conserved cysteine, CDR3, FR4 motif,
+    single-end, nothing else -- which vdj mode annotated 0 of 2000 reads from. What this
+    scenario pins is not that the mode runs, but that it runs *without claiming anything it did
+    not measure*: no V or J gene anywhere, no panel row for a construct nobody can express, the
+    5' anchoring of every CDR3 on the record, and the planted clones still found and ranked.
+    """
+    print("\nScenario D — cdr3 mode on a short CDR3 amplicon")
+    campaign, pipeline, truth = build_and_run(
+        work,
+        ["--cdr3-amplicon"],
+        params=["annotation_mode=cdr3", "clonotype_definition=cdr3_aa", "min_count=2"],
+    )
+
+    with open(artifact(pipeline, "01-ingest-campaign", "campaign.json")) as handle:
+        campaign_json = json.load(handle)
+    check("D node 01 records the mode", campaign_json.get("annotation_mode") == "cdr3")
+    check("D node 01 records that no germline was consulted", campaign_json.get("germline_consulted") is False)
+    check(
+        "D nothing is paired in cdr3 mode",
+        campaign_json.get("pairing_recoverable") == "no",
+        f"got {campaign_json.get('pairing_recoverable')!r}",
+    )
+
+    with open(artifact(pipeline, "02-qc-reads", "qc.json")) as handle:
+        qc = json.load(handle)
+    # The vdj floor of 150 nt would discard every read of a ~90 nt amplicon, and fastp would
+    # still exit 0 -- the run would reach node 04 with empty FASTQs and no explanation.
+    check(
+        "D node 02 applies the cdr3 length floor, not the vdj one",
+        qc.get("length_floor_applied") == qc.get("cdr3_min_read_length") < qc.get("min_length"),
+        f"applied {qc.get('length_floor_applied')}, min_length {qc.get('min_length')}",
+    )
+    check("D node 02 says which floor it applied and why", "cdr3" in (qc.get("length_floor_reason") or ""))
+
+    with open(artifact(pipeline, "04-annotate", "annotation_summary.json")) as handle:
+        annotation = json.load(handle)
+    check(
+        "D CDR3s are extracted from an amplicon vdj mode cannot annotate",
+        annotation["annotated"] > 0,
+        f"annotated {annotation['annotated']} of {annotation['input_sequences']}",
+    )
+    check("D no germline database is named", annotation.get("germline_db") is None)
+    check("D no germline was consulted", annotation.get("germline_consulted") is False)
+    check("D abstar is not credited with the result", annotation.get("abstar_version") is None)
+    check(
+        "D the fields that cannot be filled are listed",
+        "v_call" in annotation.get("fields_not_available", []),
+    )
+    check(
+        "D the cysteine anchor is found on this amplicon geometry",
+        annotation.get("anchor_counts", {}).get("cys_trp", 0) > 0,
+        f"anchors {annotation.get('anchor_counts')}",
+    )
+
+    annotations = read_tsv(artifact(pipeline, "04-annotate", "annotations.tsv"))
+    germline_fields = ["v_call", "j_call", "v_gene", "j_gene", "v_identity", "productive"]
+    populated = [
+        field for field in germline_fields
+        if any((row.get(field) or "").strip() for row in annotations)
+    ]
+    check(
+        "D every germline-derived field is empty, not plausible",
+        not populated,
+        f"populated: {populated}",
+    )
+    check(
+        "D every extracted row records how its 5' end was bounded",
+        all((row.get("cdr3_anchor") or "") in ("cys_trp", "frame_start") for row in annotations),
+    )
+
+    clonotypes = read_tsv(artifact(pipeline, "05-clonotype", "clonotypes.tsv"))
+    check("D clonotypes carry the anchor forward", all("cdr3_anchor" in row for row in clonotypes))
+    with open(artifact(pipeline, "05-clonotype", "clonotype_summary.json")) as handle:
+        clonotype_summary = json.load(handle)
+    check(
+        "D node 05 groups on CDR3 alone, as node 01 narrowed it to",
+        clonotype_summary.get("clonotype_definition") == "cdr3_aa",
+    )
+    check("D the anchor counts are summarised", bool(clonotype_summary.get("cdr3_anchor_counts")))
+
+    ranked = read_tsv(artifact(pipeline, "07-rank-and-export", "ranked_clonotypes.tsv"))
+    check("D the ranked table is produced", len(ranked) > 0)
+    check("D the ranked table carries the anchor", all("cdr3_anchor" in row for row in ranked))
+    check(
+        "D no ranked row claims a chain it cannot know",
+        all(row.get("chain") in ("heavy", "unknown") for row in ranked),
+        f"chains: {sorted({r.get('chain') for r in ranked})}",
+    )
+
+    # The planted clones are the point: the mode has to still find them.
+    planted_cdr3s = {truth["clones"][name]["cdr3_aa"] for name in truth["planted"]}
+    found = {row.get("cdr3_aa") for row in ranked} & planted_cdr3s
+    check(
+        "D the planted clones are recovered by motif extraction alone",
+        len(found) >= len(planted_cdr3s) - 1,
+        f"found {len(found)} of {len(planted_cdr3s)}: {sorted(found)}",
+    )
+
+    panel = read_csv_rows(artifact(pipeline, "07-rank-and-export", "panel.csv"))
+    # A CDR3 segment has no framework and no variable domain. Exporting rows with empty vh and
+    # vl would put this workflow's name on a panel workflow-039 cannot build from.
+    check(
+        "D no panel row is exported for a construct nobody can express",
+        len(panel) == 0,
+        f"got {len(panel)} rows",
+    )
+    with open(artifact(pipeline, "07-rank-and-export", "panel_summary.json")) as handle:
+        panel_summary = json.load(handle)
+    check(
+        "D the withheld panel is explained, not just empty",
+        "cdr3" in (panel_summary.get("panel_withheld_reason") or ""),
+        f"got {panel_summary.get('panel_withheld_reason')!r}",
+    )
+    check("D no panel schema is claimed", not panel_summary.get("panel_schema"))
+
+    with open(artifact(pipeline, "08-report", "report.html")) as handle:
+        report = handle.read()
+    check("D the report says no germline was consulted", "No germline database was" in report)
+    check("D the report states the mode in its footer", "annotation mode" in report)
+    check(
+        "D the report does not offer a V gene column it cannot fill",
+        "<th>V gene</th>" not in report,
+    )
+    check("D the report explains the withheld panel", "not an expressible construct" in report)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--work", default=None)
     parser.add_argument("--keep", action="store_true")
-    parser.add_argument("--scenario", choices=["a", "b", "c", "all"], default="all")
+    parser.add_argument("--scenario", choices=["a", "b", "c", "d", "all"], default="all")
     args = parser.parse_args()
 
     work = args.work or tempfile.mkdtemp(prefix="wf041-e2e-")
@@ -324,6 +460,8 @@ def main():
             scenario_b(os.path.join(work, "b"))
         if args.scenario in ("c", "all"):
             scenario_c()
+        if args.scenario in ("d", "all"):
+            scenario_d(os.path.join(work, "d"))
     finally:
         if not args.keep and args.work is None:
             shutil.rmtree(work, ignore_errors=True)

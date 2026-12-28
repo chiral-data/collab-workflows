@@ -76,7 +76,7 @@ def build_clone_pool(n_background, seed):
             if not row.get("productive"):
                 continue
             seen.add(cdr3)
-            picked.append({"sequence": sequence, "cdr3_aa": cdr3})
+            picked.append({"sequence": sequence, "cdr3_aa": cdr3, "cdr3_nt": row.get("cdr3") or ""})
             if len(picked) == wanted:
                 break
         if len(picked) == wanted:
@@ -86,6 +86,32 @@ def build_clone_pool(n_background, seed):
 
     names = list(PLANTED) + [f"BG{i:03d}" for i in range(n_background)]
     return {name: picked[index] for index, name in enumerate(names)}
+
+
+# Nucleotides kept either side of the CDR3 when cutting a CDR3 amplicon. 3 nt upstream brings in
+# the conserved cysteine of FR3 and 12 nt downstream brings in the FR4 W-G-x-G motif, which is
+# what the real SRP158510 amplicon carries: its 76 nt reads translate to `...VYC` + CDR H3 +
+# `WGQG` and nothing else. Measured from SRR7726452, not assumed.
+AMPLICON_UPSTREAM_NT = 3
+AMPLICON_DOWNSTREAM_NT = 12
+
+
+def cdr3_amplicon(sequence, cdr3_nt):
+    """Cut the short CDR3 amplicon out of a full rearrangement, or return None if it cannot be.
+
+    Returns None rather than a guess when the CDR3 nucleotides are not found in the sequence or
+    sit too close to either end to carry both flanks: a fixture built from a silently truncated
+    amplicon would test the wrong thing.
+    """
+    if not cdr3_nt:
+        return None
+    start = sequence.find(cdr3_nt)
+    if start < AMPLICON_UPSTREAM_NT:
+        return None
+    end = start + len(cdr3_nt)
+    if end + AMPLICON_DOWNSTREAM_NT > len(sequence):
+        return None
+    return sequence[start - AMPLICON_UPSTREAM_NT : end + AMPLICON_DOWNSTREAM_NT]
 
 
 def abundance(name, round_number, arm, n_background):
@@ -150,7 +176,17 @@ def main():
         action="store_true",
         help="write R1 only and leave the manifest's r2 column empty",
     )
+    parser.add_argument(
+        "--cdr3-amplicon",
+        action="store_true",
+        help=(
+            "emit a short CDR3 amplicon (conserved cysteine + CDR3 + FR4 motif) instead of the "
+            "full rearrangement, as SRP158510 did. Implies --single-end"
+        ),
+    )
     args = parser.parse_args()
+    if args.cdr3_amplicon:
+        args.single_end = True
 
     rng = random.Random(args.seed)
     depth = args.depth if args.depth else (400 if args.small else 2500)
@@ -161,6 +197,26 @@ def main():
     os.makedirs(reads_dir, exist_ok=True)
 
     pool = build_clone_pool(args.background, args.seed)
+    if args.cdr3_amplicon:
+        # Replace each clone's sequence with its amplicon. A clone whose CDR3 cannot be cut out
+        # with both flanks is dropped rather than emitted truncated, and the count is printed, so
+        # a fixture that lost clones cannot be mistaken for one where extraction failed.
+        trimmed, dropped = {}, []
+        for name, info in pool.items():
+            amplicon = cdr3_amplicon(info["sequence"], info["cdr3_nt"])
+            if amplicon is None:
+                dropped.append(name)
+                continue
+            trimmed[name] = dict(info, sequence=amplicon)
+        missing_planted = [n for n in dropped if n in PLANTED]
+        if missing_planted:
+            raise SystemExit(
+                f"planted clones {missing_planted} have no cuttable CDR3 amplicon; the fixture "
+                "would not contain the clones its expectations name"
+            )
+        if dropped:
+            print(f"cdr3-amplicon: dropped {len(dropped)} background clones with no cuttable CDR3")
+        pool = trimmed
     truth = {name: {"cdr3_aa": info["cdr3_aa"]} for name, info in pool.items()}
 
     manifest = [["round", "arm", "replicate", "r1", "r2"]]
