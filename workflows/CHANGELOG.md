@@ -5,6 +5,64 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2026-12-24]
+
+### Added
+
+- workflow-041: Display Campaign Repertoire Analysis — **built and run end to end inside the
+  image, with the network off** (8 nodes: 01-ingest-campaign,
+  02-qc-reads, 03-dereplicate, 04-annotate, 05-clonotype, 06-enrichment, 07-rank-and-export,
+  08-report). Produces the panel workflow-039 triages: 039's input is a `clone_id,vh,vl` CSV
+  the user brings from somewhere, and this is the somewhere.
+  - Enrichment is treated as a ranking signal and never as evidence of binding. A control arm
+    gives a one-sided Fisher exact target-versus-control contrast with BH correction; without
+    one, enrichment is still computed and `specificity_evidence` (`control_arm` / `round0_only`
+    / `none`) is written into the report, the metrics files and **every exported panel row**, so
+    the absence survives the hand-off to 039.
+  - The fixture campaign plants a clone that enriches in *both* arms. Its enrichment (18.3) is
+    high enough that ranking on enrichment alone would promote it, and the control contrast
+    demotes it (q = 1). The suite asserts that pair, because it is the whole argument for the
+    control arm.
+  - Germline licensing drove the design. abstar's IG V/D/J alleles are OGRDB (CC0, cleared for
+    commercial use); its IG constant-region and TR alleles are IMGT GENE-DB and are not.
+    Verified by counting `alleles.tsv` by source: all 396 IG V/D/J alleles are OGRDB-sourced.
+    Node 01 refuses TR loci, node 04 drops every constant-region column, and node 04 fails if
+    reads match constant alleles — three enforced boundaries, not one documented claim. pRESTO,
+    Change-O and immvoke are AGPL-3.0 and unused; MiXCR is academic-only and excluded.
+  - **No egress in any node.** abstar's wheels bundle the germline databases, so nothing
+    reaches the network at run time — stronger than workflow-040, which needed one egress node.
+  - Dereplication is its own node: annotation runs on uniques, and the count matrix becomes an
+    artifact every later node reads instead of recomputing.
+  - Replicate concordance requires at least a doubling, not any increase, and feeds the ranking
+    at tier 3. Without UMIs a PCR-duplicate burst in one replicate is indistinguishable from
+    enrichment on pooled counts, and this is the only defence available. The UMI gap is stated
+    in the report rather than absorbed.
+  - scFv and Fab export single-chain rows. Node 02 measures whether merged reads span the
+    VH-linker-VL construct, but v1 does not use that to recover a partner chain and says so.
+  - Image `display-repertoire:2026_12_24` (574 MB, `python:3.12-slim` + abstar 1.1.0 + the
+    upstream fastp 1.4.0 static binary). The build asserts its own licensing position: a
+    build-time check counts the bundled germline alleles by source and fails if any IG V/D/J
+    allele is IMGT-sourced. It reports **396 IG V/D/J alleles, all OGRDB-sourced**. If a future
+    abstar release moves one, the image stops building.
+  - 130 logic checks, 23 mutations caught (0 escaped), 49 end-to-end checks — all passing
+    **inside the image under `--network none`**, which tests the no-egress claim rather than
+    asserting it. The pipeline produced identical numbers in the image (polars 2.2.0) and in the
+    local development install. Five defects that shipped in drafts were caught by running it,
+    and a review pass after the build found four more — chiefly that a final-round replicate
+    with no assigned reads scored a smoothed frequency of 1.0 and so counted as enriched for
+    every clonotype, which made `replicate_concordance` promote the PCR-duplicate bursts it
+    exists to catch. All nine are listed in `workflows/workflow-041/tests/README.md`, each fix
+    pinned by a test verified to fail against the pre-fix code. The exported panel column
+    `round0_freq` was renamed `baseline_freq`, since node 06 falls back to the first selected
+    round where a campaign has no naive library. Single-end campaigns now run end to end.
+  - Registered in `apps/applications.json` as
+    `ghcr.io/chiral-data/display-repertoire:2026_12_24` (CPU, 8 GB, no CUDA). The image is
+    published by `build-changed-shared-workflow-images.yml` on merge to `main`, which reads the
+    tag from the nodes' `job.toml`; the detect predicate and tag resolution were simulated
+    against this tree and match the registered reference for all eight nodes.
+  - Design doc and decisions in `workflows/workflow-041/display_repertoire_pipeline.md`; suite
+    and known gaps in `workflows/workflow-041/tests/README.md`.
+
 ## [2026-12-11]
 
 ### Changed

@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "last_updated": "2026-12-15",
+  "last_updated": "2026-12-27",
   "applications": [
     {
       "id": "boltz",
@@ -399,6 +399,32 @@
         "cuda_version": null
       },
       "documentation_url": "https://www.rdkit.org"
+    },
+    {
+      "id": "display-repertoire",
+      "name": "Display Repertoire",
+      "version": "2026_12_24",
+      "category": "Antibody Discovery",
+      "description": "Antibody display campaign repertoire analysis: QC, dereplication, VDJ annotation, clonotyping and enrichment",
+      "long_description": "Turns FASTQ from each round of an antibody display selection into a ranked shortlist of clones to express. Bundles fastp for read QC and merging and abstar for VDJ annotation against OGRDB germlines, emitting AIRR Rearrangement records. Only the IG V/D/J alleles are used, and those are OGRDB-sourced (CC0, cleared for commercial use); a build-time check fails the image if any IG V/D/J allele is IMGT-sourced. CPU only, and no node reaches the network at run time -- abstar's wheels carry the germline databases, so the whole pipeline runs under --network none.",
+      "base_image": "python:3.12-slim",
+      "registry": "ghcr.io/chiral-data",
+      "image_path": "/display-repertoire:2026_12_24",
+      "tags": [
+        "antibody",
+        "antibody-discovery",
+        "repertoire",
+        "ngs",
+        "airr",
+        "clonotype",
+        "cpu"
+      ],
+      "requirements": {
+        "gpu": false,
+        "memory_gb": 8,
+        "cuda_version": null
+      },
+      "documentation_url": "https://github.com/brineylab/abstar"
     }
   ]
 }
