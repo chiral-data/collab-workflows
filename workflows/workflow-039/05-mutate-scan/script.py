@@ -132,10 +132,23 @@ def find_motif_hits(sequence, motifs):
 
 
 def introduced_motifs(original, mutated, motifs):
-    """Motif names present after the substitution that were not present before."""
-    before = {name for name, _ in find_motif_hits(original, motifs)}
+    """Motif names hit at a position the substitution newly put them at.
+
+    Compared as (name, offset) pairs rather than as bare names. Comparing names alone made
+    this screen inert for the one case the node exists to catch: once a chain carried an
+    N-X-S/T sequon anywhere -- and most do, as the default set also includes the
+    near-ubiquitous M and N[SHAT] motifs -- a substitution that completed a *second* sequon
+    reported as introducing nothing, because the name was already in the before-set, and
+    the proposal was kept. A point substitution does not change the sequence's length, so
+    the offsets of the two hit sets line up exactly and the coordinate that makes the
+    comparison precise was being discarded.
+
+    A substitution that destroys a hit and creates one of the same name elsewhere is
+    therefore caught, and one that merely leaves an existing hit standing is not.
+    """
+    before = find_motif_hits(original, motifs)
     after = find_motif_hits(mutated, motifs)
-    return sorted({name for name, _ in after if name not in before})
+    return sorted({name for name, _ in after - before})
 
 
 def creates_unpaired_cysteine(original, mutated):

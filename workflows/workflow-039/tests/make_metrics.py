@@ -529,13 +529,19 @@ def case_only_annotations(outdir, models_state, top_n):
         "top_n": top_n,
         "how_the_expectation_was_made": (
             "Hand-written. With no metric file present every clone is equal at every tier "
-            "of the policy, so the order is the clone_id tiebreak and nothing else."
+            "of the policy, so the order is the clone_id tiebreak and nothing else. "
+            "clean_clones is empty for the same reason: with no flags.csv and no "
+            "developability.csv, nothing measured these clones, and an unmeasured clone "
+            "is neither flagged nor clean. This expectation used to be all three clones, "
+            "which is what the defect looked like from the outside -- node 06 summed five "
+            "absent colour columns to 0 and reported a clean bill of health for a panel "
+            "nothing had scored."
         ),
         "rank_order": clones,
         "ranks": {clone: index + 1 for index, clone in enumerate(clones)},
         "shortlist": clones[:top_n],
         "n_clones": 3, "n_scorable": 3, "n_failed": 0, "n_partial": 0,
-        "clean_clones": clones,
+        "clean_clones": [],
         "peptide_content_is_null": True,
         "n_red_total": 0, "n_amber_total": 0,
         "n_liabilities": {clone: 0 for clone in clones},

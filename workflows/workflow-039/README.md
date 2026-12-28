@@ -16,8 +16,8 @@ tags: [antibody-engineering, developability, antibody-numbering, structure-predi
 # Workflow 039: Antibody Developability Triage
 
 > **Status: Gate A is met in the image, on all seven nodes. Gate B has not been started.**
-> All seven nodes are written, unit-tested (`python3 -I tests/unit_checks.py`, 112 checks in
-> 12 units), and **now run inside the image** — `antibody-triage:2026_11_11`, 4.59 GB, every
+> All seven nodes are written, unit-tested (`python3 -I tests/unit_checks.py`, 127 checks in
+> 15 units), and **now run inside the image** — `antibody-triage:2026_11_11`, 4.59 GB, every
 > weight baked, ANARCI numbering a known VH at build time — each through its own `run.sh`
 > with `--network none`. The most recent judged run is **22 cases, 105 checks, 0 FAIL, 0 gap,
 > 39 of 39 passing checks falsified, 7 of 7 nodes exercised, nothing blocked**. Node 03's
@@ -259,6 +259,13 @@ mutant is one that looks like a natural antibody, which is not the same as one t
 better — and with no antigen in the pipeline, nothing here can speak to binding at all. Treat
 every proposal as a bench hypothesis.
 
+A proposal is dropped when it introduces a liability motif **at a position that did not carry
+that motif before**, leaves an odd cysteine count where there was an even one, or pushes a
+flagged clone further in its flagged direction. The motif comparison is by position and not by
+name: comparing names alone made the screen inert for its central case, since once a chain
+carried one N-X-S/T sequon anywhere a substitution completing a second one looked like nothing
+new.
+
 **Outputs:** `proposals.csv`, `scan_manifest.json`
 
 ### Node 06: Rank Panel
@@ -283,6 +290,14 @@ the colours are what a reader looks at, so a clone whose `flag_psh_cdr_vicinity`
 can sit at the top of the shortlist if `n_red` says zero. It does, measurably, and the log now
 says so.
 
+**A blank is not a zero.** Where nothing measured a clone — no `flags.csv` row, or a row left
+blank because the clone was never scored — the flag counts in `ranked_panel.csv` stay empty
+rather than summing five absent colour columns to `0`, and `clean_clones` in
+`panel_summary.json` lists only clones whose red, amber and exposed-high-severity counts are
+all present and zero. A `WARNING` names the clones nothing judged. Until this was fixed the
+node held two readings of the same blank — 99 in the sort key, which sank an unmeasured clone,
+and 0 in `clean_clones`, which simultaneously reported it as carrying no risk at all.
+
 **Outputs:** `ranked_panel.csv`, `panel_summary.json`
 
 ### Node 07: Report
@@ -293,6 +308,12 @@ says so.
 liability map drawn on each sequence, developability distributions across the panel with each
 clone's position marked, the proposed mutants, and a 3Dmol viewer of the shortlist with CDRs and
 flagged residues highlighted. Bootstrap 5, Plotly and 3Dmol from CDN; no local assets.
+
+Clone ids and failure reasons reach the page from a user-supplied panel file, so they are
+HTML-escaped in the markup and `\u003c`-escaped inside the embedded JSON. `json.dumps` does not
+escape `<`, so before this the data block could be closed early by a clone id containing
+`</script>` and the rest of it parsed as markup — reachable from an input file, not only from a
+hostile one.
 
 **Scientific notes:** The report leads with the interpretation caveats, shows model error beside
 every structure-derived metric, and states which thresholds are published and which are
@@ -491,7 +512,7 @@ ranking order:
 python3 -I workflows/workflow-039/tests/unit_checks.py
 ```
 
-112 checks, no third-party imports. They catch the arithmetic and the boundary conditions, which
+127 checks, no third-party imports. They catch the arithmetic and the boundary conditions, which
 is where a reimplementation of someone else's published metric goes wrong quietly.
 
 They are **not a gate**, and the reason is worth being direct about: they build residues in

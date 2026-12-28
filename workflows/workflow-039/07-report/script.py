@@ -18,6 +18,11 @@ Design notes, which are deliberate rather than stylistic:
 * **Model error travels with the metric.** Every structure-derived number is shown beside the
   per-residue error of the model it came from, because CDR-H3 is both the loop that matters
   most and the one modelled worst.
+* **Nothing from the panel reaches the page unescaped.** Clone ids and failure reasons come
+  from a user-supplied CSV, so they are HTML-escaped where they appear in markup and
+  `\\u003c`-escaped where they appear in the embedded JSON. `json.dumps` does not escape
+  `<`, so the data block used to be closeable by a clone id containing `</script>` --
+  reachable from an input file, not only from a hostile one.
 * **No dual-axis charts, one measure per plot.** PSH gets its own plot with the published
   threshold bands and the clinical-stage reference mean drawn on it, so a value can be read
   against the distribution it is being judged by.
@@ -299,8 +304,31 @@ def main():
     )
 
 
+def embed_json(payload):
+    """JSON for a <script> block that cannot close the block early.
+
+    `json.dumps` does not escape `<`, so any string in the payload holding `</script>` ends
+    the block and everything after it is parsed as HTML instead of data. That is reachable
+    from an ordinary input file rather than only from a hostile one: the payload carries
+    clone ids, which node 01 takes verbatim from the user's panel CSV with no character
+    validation, plus per-clone failure reasons and whole PDB files.
+
+    Escaping the three markup characters as \\uXXXX leaves the decoded text byte-identical
+    after JSON.parse while making the block inert as markup. U+2028 and U+2029 go with them:
+    they are valid in JSON strings and terminate a line in JavaScript.
+    """
+    return (
+        json.dumps(payload)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
 def build_html(payload, top_n):
-    data_json = json.dumps(payload)
+    data_json = embed_json(payload)
     palette = payload["palette"]
     calibration = payload["calibration"]
     cst = payload["cst"]
@@ -814,12 +842,19 @@ renderViewer();
 
 
 def escape(value):
+    """HTML-escape a value interpolated into the page's markup.
+
+    The apostrophe is escaped too: these values reach the page from a user-supplied panel
+    CSV by way of clone ids and failure reasons, and an attribute quoted with ' would
+    otherwise be escapable. The JSON payload does not go through here -- see embed_json.
+    """
     return (
         str(value)
         .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
         .replace('"', "&quot;")
+        .replace("'", "&#39;")
     )
 
 

@@ -716,6 +716,36 @@ The first four, found by the host slice:
   and it has the panel's highest humanness. Pre-registered before the run, confirmed by it.
   Both disagreements now emit a `WARNING` naming the clone and both figures.
 
+Three more came out of a review of the finished branch, and all three are the same shape as
+the four above — a value nothing measured presented as a measurement:
+
+- **Node 06 read a blank as a zero, in one of the two places it reads it.** `main_sort_key`
+  defaults a missing exposed-liability count to 99, so an unmeasured clone sinks to the
+  bottom of the table; `clean_clones` defaulted the same blank to 0, so the same clone was
+  simultaneously reported as carrying no flag and no exposed liability. The second is the one
+  a user sees, because `panel_summary.json` is where the report's headline numbers come from.
+  One clone failing in ImmuneBuilder is enough to reach it — node 03 writes that clone a
+  failed row, node 06 reads blanks out of it, and the panel summary calls it clean. With
+  `developability.csv` absent altogether every clone in the panel was reported clean. Fixed
+  by `measured_zero`, by leaving the flag counts blank where nothing measured them, and by a
+  `WARNING` naming the clones nothing judged. The fixture whose hand-written answer was "all
+  three clones are clean" now reads "none of them is", which is what the defect looked like
+  from outside.
+- **Node 05's re-screen compared motif names, not positions.** The node exists to stop a
+  language model proposing the asparagine that completes an N-glycosylation sequon, and
+  `introduced_motifs` reduced both hit sets to bare names before comparing them — so once a
+  chain carried one sequon anywhere, a substitution completing a second one was reported as
+  introducing nothing and the proposal was kept. Most chains carry one: the default set also
+  holds `M` and `N[SHAT]`. A point substitution preserves the sequence's length, so the
+  offsets `find_motif_hits` already returned line up exactly and the comparison is now made
+  on `(name, offset)` pairs.
+- **Node 07 embedded its payload with `json.dumps`, which does not escape `<`.** A clone id
+  holding `</script>` closed the data block and had the remainder of it parsed as markup.
+  Node 01 takes `clone_id` verbatim from the user's panel CSV with no character validation,
+  so this was reachable from an ordinary input file rather than only from a hostile one.
+  `embed_json` now escapes the markup characters and the two JavaScript line terminators, and
+  `escape` covers the apostrophe as well as the quote.
+
 A fifth finding was mine rather than the code's, and is recorded in `tests/README.md`
 because a check that fails for the wrong reason is worth little more than one that passes
 for the wrong reason (§D4): the caveat check first looked for node 06's wording from
@@ -727,10 +757,10 @@ logic — CDR/anchor derivation from the border tables, liability motif scanning
 unpaired-cysteine rule and position reporting), hydrophobicity normalization to [1,2], the
 charge table, PSH/PPC/PNC summation on a hand-built synthetic geometry with a known answer,
 salt-bridge detection, flag boundary conditions at every Table 2 threshold, and panel ranking
-order. Run with `python3 -I tests/unit_checks.py`, which reports them as the eleven units
+order. Run with `python3 -I tests/unit_checks.py`, which reports them as the fifteen units
 `fixtures.json` names and reads that list out of the file rather than restating it.
 
-Those 112 checks are necessary and they are **not a gate**, for a reason worth stating plainly:
+Those 127 checks are necessary and they are **not a gate**, for a reason worth stating plainly:
 they build residues in memory and call node 03's own functions on them, so they share every
 assumption with the code under test (§D11). Not one of them would notice a wrong file format,
 a mis-staged input, or a model whose residues were renumbered on the way in. Moving them under

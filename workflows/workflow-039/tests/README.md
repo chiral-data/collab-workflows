@@ -90,7 +90,8 @@ stronger than either of theirs, and there is no excuse available for it not bein
 The node logic that needs no input file: border tables, motif scanning, the charge table,
 the [1,2] normalisation, pair sums on a hand-built geometry, every Table 2 boundary, the
 ranking order. These are the original 95 checks, moved under the suite as `unit_checks.py`,
-plus the 17 that a fix in this suite's own history added — 112 in 12 units.
+plus the 17 that a fix in this suite's own history added and the 15 the three review fixes
+brought with them — 127 in 15 units.
 
 **And nodes 06 and 07 run end to end here, with no image at all.** An AST pass over all
 seven nodes found that those two import nothing third-party — not at module level and not
@@ -273,7 +274,7 @@ Four files, and the split is the design:
 |---|---|
 | `fixtures.json` | what each case is, what it needs, and what must come out of it |
 | `plan.py` | turns `fixtures.json` into a TSV run plan, so no driver holds a second copy of the case list. A case added to `fixtures.json` is run by the driver with no change to the driver. **Built** |
-| `unit_checks.py` | the `unit` section: 112 checks in 12 units, reporting `{unit: {status, detail}}` so a failure lands in the same table as everything else. **Built** |
+| `unit_checks.py` | the `unit` section: 127 checks in 15 units, reporting `{unit: {status, detail}}` so a failure lands in the same table as everything else. **Built** |
 | `probe_panel.py` | measures a panel CSV or FASTA with its own reader. **Built** |
 | `probe_model.py` | measures a PDB off the fixed columns, with its own distance arithmetic. **Built** |
 | `audit_ports.py` | every node's declared ports against the paths its code touches, **and every declared port against the code**, plus 038's basename trap. Ported from 040. **Built, and clean** — the mirror direction found two declared inputs no node read, now removed |
@@ -382,10 +383,10 @@ print({k: len(v) for k, v in d.items() if isinstance(v, list) and not k.startswi
 
 | | |
 |---|---|
-| cases | 60 named — 26 host, 25 image, 9 control. **22 run in the image, none blocked** |
-| checks | 67 named, **39 implemented in the judge**, all 39 passing |
-| expectations | 29 still `"status": "open"`, **40 enforced** |
-| `unit` section | **112 checks in 12 units, 112 pass, 1 unit a gap**, measured on the host |
+| cases | 62 named — 28 host, 25 image, 9 control. **22 run in the image, none blocked** |
+| checks | 69 named, **39 implemented in the judge**, all 39 passing |
+| expectations | 29 still `"status": "open"`, **42 enforced** |
+| `unit` section | **127 checks in 15 units, 127 pass, 1 unit a gap**, measured on the host |
 | `downstream`, in the image | **22 runs, 105 pass, 0 FAIL, 0 gap**, all seven nodes |
 | falsification | **39 of 39 passing checks falsified, 0 `VACUOUS`, `NOT_IN_THE_TREE` empty** |
 | node coverage | **7 of 7 declared nodes exercised**, `ran in: ['image']`, `entrypoint: ['run.sh']` |
@@ -472,14 +473,20 @@ What has actually been measured:
 Expectations marked `"status": "open"` in `fixtures.json` report as `GAP` and do not fail the
 run. They are real, reproduced, and not yet fixed.
 
-**38 of the 63 expectations are open; 25 are enforced.** The open ones are almost all
+**29 of the 71 expectations are open; 42 are enforced.** The open ones are almost all
 waiting on the image or on reference data, not on a decision. The ratio moved from 1
-enforced to 25 in this round, and it is recorded here so it has to keep moving.
+enforced to 42 over the last two rounds, and it is recorded here so it has to keep moving.
+The two figures in this paragraph are counted out of `fixtures.json`, not remembered: they
+read 38 of 63 for a while after the count had moved, which is the same defect this file
+exists to catch, one level up.
 
 Closed in this round, with the fixture that now enforces each:
 
 | was a gap | closed by | enforced by |
 |---|---|---|
+| node 06 read a blank measurement as a measured zero, so a clone nothing scored was reported in `clean_clones` as carrying no flag and no exposed liability — 99 in the sort key and 0 in the summary, for the same blank | `measured_zero`, blank flag counts where nothing measured them, and a `WARNING` naming the clones nothing judged | `unit_a_blank_is_not_a_measured_zero`, and `clean_clones_matches_construction` over a case whose hand-written answer is now no clean clones at all |
+| node 05's re-screen compared motif *names*, so a substitution completing a second sequon passed whenever the chain already carried one anywhere — which most do | `introduced_motifs` comparing (name, offset) pairs, which a point substitution leaves aligned | `unit_rescreen_rules`, with the second-sequon case the name comparison returned `[]` for |
+| node 07 embedded the payload with `json.dumps`, which does not escape `<`, so a clone id holding `</script>` ended the data block and the rest was parsed as markup | `embed_json`, escaping the markup characters and the two JavaScript line terminators | `unit_the_data_block_cannot_be_closed_from_the_panel` |
 | nodes 03 and 07 declared `models/*.pdb`, which Silva matches by basename and stages as nothing | the bare `models` declaration on both sides | `every_declared_input_was_staged`, over every case in the run |
 | node 07's empty-viewer warning could only fire in the harmless case | `classify_models`, four states with four notes | `report_states_which_model_state`, over four runs that differ only in what was staged |
 | node 06 preferred its own liability recount over node 01's figure, silently | a `WARNING` naming the clone and both numbers | `the_recount_disagreement_is_reported` |

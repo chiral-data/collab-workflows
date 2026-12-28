@@ -419,6 +419,25 @@ def test_mutate_scan(scan):
         scan.introduced_motifs("AAGAA", "ANGAA", motifs),
         ["deamidation_ng"],
     )
+    # The case the name-only comparison let through, and the reason this screen exists:
+    # the chain already carries a sequon at offset 1, and the substitution completes a
+    # second one nine residues away. Comparing names alone returned [] here and the
+    # proposal was kept.
+    check(
+        "a SECOND hit of a motif the chain already carries is caught",
+        scan.introduced_motifs("ANGSAAAAAGSTA", "ANGSAAAAANSTA", motifs),
+        ["n_glycosylation"],
+    )
+    check(
+        "a substitution that only leaves an existing hit standing is not caught",
+        scan.introduced_motifs("ANGSAAAAAAAAA", "ANGSAAAAAAAAV", motifs),
+        [],
+    )
+    check(
+        "destroying a hit introduces nothing",
+        scan.introduced_motifs("ANGSAAAAAAAAA", "APGSAAAAAAAAA", motifs),
+        [],
+    )
 
     check(
         "introducing a lone cysteine is caught",
@@ -529,6 +548,43 @@ def test_rank(rank):
     check("to_float tolerates blanks", rank.to_float(""), None)
     check("to_float parses numbers", rank.to_float("1.5"), 1.5)
 
+    # The same blank, read two ways in one file: 99 in the sort key, which sinks an
+    # unmeasured clone, and 0 in clean_clones, which reported it as carrying no risk.
+    begin_unit("unit_a_blank_is_not_a_measured_zero")
+
+    check("a measured zero is zero", rank.measured_zero("0"), True)
+    check("a blank is not a zero", rank.measured_zero(""), False)
+    check("a missing column is not a zero", rank.measured_zero(None), False)
+    check("a measured one is not a zero", rank.measured_zero("1"), False)
+    # The two readings of a blank must now agree on which clone is clean: the sort key
+    # already sinks the unmeasured clone, so clean_clones must not list it.
+    unmeasured = {
+        "clone_id": "no_metrics", "status": "ok", "n_red_flags": "",
+        "n_exposed_high_liabilities": "", "n_amber_flags": "",
+        "mean_peptide_content": "0.90",
+    }
+    measured = {
+        "clone_id": "scored", "status": "ok", "n_red_flags": "0",
+        "n_exposed_high_liabilities": "0", "n_amber_flags": "0",
+        "mean_peptide_content": "0.10",
+    }
+    check(
+        "an unmeasured clone sorts below a measured clean one despite being more human",
+        [row["clone_id"] for row in sorted([unmeasured, measured], key=rank.main_sort_key)],
+        ["scored", "no_metrics"],
+    )
+    check(
+        "and it is not one of the clean clones",
+        [
+            row["clone_id"]
+            for row in (measured, unmeasured)
+            if rank.measured_zero(row["n_red_flags"])
+            and rank.measured_zero(row["n_amber_flags"])
+            and rank.measured_zero(row["n_exposed_high_liabilities"])
+        ],
+        ["scored"],
+    )
+
 
 
 # --------------------------------------------------------- nodes 03 and 07: missing models
@@ -609,6 +665,40 @@ def test_missing_models(dev, report):
         check("and three different sentences on the page", len(notes), 3)
 
 
+# ------------------------------------------------------ node 07: what reaches the page
+
+
+def test_report_escaping(report):
+    print("\n== node 07: nothing from the panel reaches the page unescaped ==")
+
+    # A clone id is whatever the user's panel CSV said it was. json.dumps does not escape
+    # '<', so the embedded data block used to be closeable from an input file.
+    begin_unit("unit_the_data_block_cannot_be_closed_from_the_panel")
+
+    import json as json_module
+
+    hostile = {"panel": [{"clone_id": "x</script><img src=x onerror=alert(1)>"}]}
+    embedded = report.embed_json(hostile)
+    check("no '<' survives into the script block", "<" in embedded, False)
+    check("no '>' survives either", ">" in embedded, False)
+    check("so the closing tag cannot appear", "</script" in embedded.lower(), False)
+    check(
+        "and the data is unchanged once parsed",
+        json_module.loads(embedded),
+        hostile,
+    )
+    check(
+        "a line separator valid in JSON but not in JavaScript is escaped",
+        "\u2028" in report.embed_json({"a": "x\u2028y"}),
+        False,
+    )
+    check(
+        "markup in a value is escaped where it reaches the page as markup",
+        report.escape("<img src=x onerror=\"alert('1')\">"),
+        "&lt;img src=x onerror=&quot;alert(&#39;1&#39;)&quot;&gt;",
+    )
+
+
 def main():
     install_fake_biopython()
     annotate = load("01-annotate", "wf039_annotate")
@@ -622,6 +712,7 @@ def main():
     test_mutate_scan(scan)
     test_rank(rank)
     test_missing_models(dev, report)
+    test_report_escaping(report)
 
     # The unit names fixtures.json expects. A name here with no unit is a check that was
     # never written; a unit here with no name is one that drifted out of the fixtures. Both

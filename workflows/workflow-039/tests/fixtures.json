@@ -27,7 +27,7 @@
     "must contain -- or 'expect_ok': true for the counter-cases, because a guard that refuses",
     "everything passes every refusal test (§D5)."
   ],
-  "_unit_comment": "No input file, only the node code and the suite. These 112 checks live in tests/unit_checks.py, grouped into the units named below; the file reads this list out of this one rather than restating it, so a check that drifts out of every unit is reported instead of being lost. They are necessary and they are NOT a gate: they call the nodes' own functions on in-memory residues, so they share every assumption with the code under test (§D11).",
+  "_unit_comment": "No input file, only the node code and the suite. These 127 checks live in tests/unit_checks.py, grouped into the units named below; the file reads this list out of this one rather than restating it, so a check that drifts out of every unit is reported instead of being lost. They are necessary and they are NOT a gate: they call the nodes' own functions on in-memory residues, so they share every assumption with the code under test (§D11).",
   "unit": [
     {
       "name": "cdr-and-anchor-borders-come-from-the-tables",
@@ -150,6 +150,30 @@
         {
           "check": "unit_rank_order",
           "status": "open"
+        }
+      ]
+    },
+    {
+      "name": "a-blank-measurement-is-never-read-as-a-clean-result",
+      "tier": "host",
+      "evidence": "Measured on node 06's own measured_zero() and main_sort_key(): a blank flag count sorts an unmeasured clone below a measured clean one despite higher peptide content, and the same blank keeps that clone out of clean_clones. The case_only_annotations fixture, whose hand-written expectation used to be that all three clones were clean, now expects none of them to be.",
+      "why": "One file held two readings of the same blank: 99 in the sort key, so an unmeasured clone sank, and 0 in clean_clones, so the same clone was reported as carrying no flag and no exposed liability. panel_summary.json is where the report's headline numbers come from, so the second reading is the one a user sees. A clone nothing scored is not a clean clone (D3).",
+      "pins": "\u00a7D3",
+      "expect": [
+        {
+          "check": "unit_a_blank_is_not_a_measured_zero"
+        }
+      ]
+    },
+    {
+      "name": "the-reports-data-block-cannot-be-closed-from-the-panel",
+      "tier": "host",
+      "evidence": "Measured on node 07's embed_json() and escape(): a clone id of 'x</script><img src=x onerror=alert(1)>' round-trips through json.loads unchanged while no '<', '>' or closing tag survives into the block, and escape() now covers the apostrophe as well as the quote.",
+      "why": "json.dumps does not escape '<'. The payload carries clone ids, which node 01 takes verbatim from the user's panel CSV with no character validation, plus failure reasons and whole PDB files -- so a panel file, not only a hostile one, could end the data block early and have the rest of it parsed as markup. report.html is the artifact a reviewer opens, which is the one place markup from an input must not execute.",
+      "pins": "\u00a7D7",
+      "expect": [
+        {
+          "check": "unit_the_data_block_cannot_be_closed_from_the_panel"
         }
       ]
     },

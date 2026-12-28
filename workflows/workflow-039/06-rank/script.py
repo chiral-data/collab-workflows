@@ -24,6 +24,13 @@ should never be the one they had no way of knowing was chosen. The flag case mat
 the colours are what a reader looks at, so a clone whose `flag_psh_cdr_vicinity` reads
 `red` can sit at the top of the shortlist if `n_red` says zero.
 
+A blank is not a zero. Where nothing measured a clone -- no flags.csv row, or a row left
+blank because the clone was never scored -- the flag counts stay empty rather than summing
+five absent colour columns to 0, `clean_clones` lists only clones whose three risk counts
+are present and zero, and a WARNING names the clones nothing judged. The node used to hold
+two defaults for the same blank: 99 in the sort key, so an unmeasured clone sank, and 0 in
+`clean_clones`, so the same clone was also reported as carrying no risk at all.
+
 Nothing is filtered. Every clone that entered the panel leaves it, including the ones that
 failed annotation or modelling, with a status column saying so. The ranking is a sort over
 columns that are all present in the output, so a user who disagrees with this weighting can
@@ -93,6 +100,20 @@ def to_int(value, default=0):
         return int(float(value))
     except (TypeError, ValueError):
         return default
+
+
+def measured_zero(value):
+    """True only when a measurement is present and zero. A blank is not a zero.
+
+    This node held two different defaults for the same missing number: `main_sort_key`
+    reads a missing exposed-liability count as 99, so an unmeasured clone sinks, while
+    `clean_clones` read the same blank as 0 and so reported that clone as carrying no
+    risk at all. One of the two had to be wrong, and it was the second: a clone nothing
+    scored is not a clean clone, and panel_summary.json is what the report's headline
+    numbers are drawn from (CLAUDE.md: an assumed answer must never look like a resolved
+    one).
+    """
+    return to_int(value, None) == 0
 
 
 def main_sort_key(row):
@@ -232,8 +253,21 @@ def main():
         # the top of the shortlist. If the two disagree, say so.
         explicit_red = flag_row.get("n_red") not in (None, "")
         explicit_amber = flag_row.get("n_amber") not in (None, "")
-        n_red = to_int(flag_row.get("n_red"), 0) if explicit_red else colour_red
-        n_amber = to_int(flag_row.get("n_amber"), 0) if explicit_amber else colour_amber
+        # Five absent colour columns are not five green ones. With no flags.csv row at all,
+        # or a row whose colours are blank because the clone was never scored, summing the
+        # colours gives 0 -- which then reads in the output as "measured, and carries no
+        # flag". The count stays blank unless something actually measured it.
+        has_colours = any(value for value in flag_values)
+        n_red = (
+            to_int(flag_row.get("n_red"), 0)
+            if explicit_red
+            else (colour_red if has_colours else None)
+        )
+        n_amber = (
+            to_int(flag_row.get("n_amber"), 0)
+            if explicit_amber
+            else (colour_amber if has_colours else None)
+        )
         if explicit_red and n_red != colour_red:
             flag_disagreements.append(
                 f"{clone_id}: flags.csv gives n_red={n_red} and its colour columns read "
@@ -263,8 +297,8 @@ def main():
                 "clone_id": clone_id,
                 "receptor_type": annotation.get("receptor_type") or metrics.get("receptor_type", ""),
                 "status": status,
-                "n_red_flags": n_red if status != "failed" else "",
-                "n_amber_flags": n_amber if status != "failed" else "",
+                "n_red_flags": "" if n_red is None or status == "failed" else n_red,
+                "n_amber_flags": "" if n_amber is None or status == "failed" else n_amber,
                 "n_exposed_high_liabilities": metrics.get("n_exposed_high_liabilities", ""),
                 "n_exposed_liabilities": metrics.get("n_exposed_liabilities", ""),
                 "n_liabilities": liability_counts.get(clone_id, 0),
@@ -356,12 +390,15 @@ def main():
         "n_partial": sum(1 for row in rows if row["status"] == "partial"),
         "n_shortlisted": len(shortlist),
         "shortlist": [row["clone_id"] for row in shortlist],
+        # Measured zeros only. A clone whose structure failed has no flag counts and no
+        # exposed-liability count, and reporting it here as carrying no flag and no
+        # liability is a claim nothing measured.
         "clean_clones": [
             row["clone_id"]
             for row in scorable
-            if to_int(row["n_red_flags"], 0) == 0
-            and to_int(row["n_amber_flags"], 0) == 0
-            and to_int(row["n_exposed_high_liabilities"], 0) == 0
+            if measured_zero(row["n_red_flags"])
+            and measured_zero(row["n_amber_flags"])
+            and measured_zero(row["n_exposed_high_liabilities"])
         ],
         "flag_totals": {
             column: {
@@ -405,6 +442,16 @@ def main():
         flush=True,
     )
     print(f"Shortlist (top {top_n}): {', '.join(summary['shortlist']) or 'none'}", flush=True)
+    unmeasured = [row["clone_id"] for row in scorable if row["n_red_flags"] == ""]
+    if unmeasured:
+        warn(
+            f"{len(unmeasured)} scorable clone(s) carry no flag measurement at all, so "
+            "they are neither flagged nor clean: "
+            + ", ".join(unmeasured[:8])
+            + (" ..." if len(unmeasured) > 8 else "")
+            + ". A blank flag column means nothing scored the clone; check that node 03 "
+            "ran and that developability.csv and flags.csv reached this node."
+        )
     if summary["clean_clones"]:
         print(
             f"{len(summary['clean_clones'])} clone(s) carry no flag and no exposed "
