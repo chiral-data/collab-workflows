@@ -19,7 +19,7 @@ tags: [antibody-discovery, display-library, repertoire, ngs, airr, clonotype, en
 > (`display-repertoire:2026_12_24`, 574 MB) builds clean and its three build-time assertions
 > pass — including the germline-provenance check, which reports *396 IG V/D/J alleles, all
 > OGRDB-sourced*. All eight nodes, and all three test suites, run inside it under
-> `--network none`: 130 logic checks, 23 mutations caught, 49 end-to-end checks, 0 failures.
+> `--network none`: 130 logic checks, 23 mutations caught, 52 end-to-end checks, 0 failures.
 > A review pass after the build found four defects — including one where a dead replicate made
 > `replicate_concordance` promote the duplicate bursts it exists to catch — all fixed, each
 > pinned by a test verified to fail against the pre-fix code. Single-end campaigns now run end

@@ -44,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     build-time check counts the bundled germline alleles by source and fails if any IG V/D/J
     allele is IMGT-sourced. It reports **396 IG V/D/J alleles, all OGRDB-sourced**. If a future
     abstar release moves one, the image stops building.
-  - 130 logic checks, 23 mutations caught (0 escaped), 49 end-to-end checks — all passing
+  - 130 logic checks, 23 mutations caught (0 escaped), 52 end-to-end checks — all passing
     **inside the image under `--network none`**, which tests the no-egress claim rather than
     asserting it. The pipeline produced identical numbers in the image (polars 2.2.0) and in the
     local development install. Five defects that shipped in drafts were caught by running it,
@@ -55,6 +55,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     pinned by a test verified to fail against the pre-fix code. The exported panel column
     `round0_freq` was renamed `baseline_freq`, since node 06 falls back to the first selected
     round where a campaign has no naive library. Single-end campaigns now run end to end.
+  - A slice of real panning data (SRR7726452, from SRP158510) was put through node 04 — the
+    first real sequencer reads the pipeline has seen. abstar annotated 0 of 2000: the reads are
+    76 nt covering CDR H3 and FR4 only, with no FR1-FR3 for a V-gene call, and node 04 correctly
+    refused them naming that cause. The probe nonetheless found a tenth defect: `summarise`
+    counted the rows abstar *returned* as annotated, so a partial failure (100 real annotations
+    in 1000 reads) was reported as `annotated: 1000, annotation_failed: 0`. Fixed and pinned.
+    No public dataset yet fits: abstar bundles only human, BALB/c, C57BL/6 and macaque
+    germlines, which rules out the chicken and camelid campaigns, and the one dataset with a
+    real control arm amplifies CDR H3 alone. See `workflows/workflow-041/tests/README.md`.
   - Registered in `apps/applications.json` as
     `ghcr.io/chiral-data/display-repertoire:2026_12_24` (CPU, 8 GB, no CUDA). The image is
     published by `build-changed-shared-workflow-images.yml` on merge to `main`, which reads the

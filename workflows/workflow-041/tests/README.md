@@ -7,7 +7,7 @@ off**, as of **2026-12-27**.
 |---|---|---|
 | `test_logic.py` | stdlib + scipy | **130 checks, 0 failed** |
 | `test_mutations.py` | stdlib + scipy + polars | **23 mutations caught, 0 escaped** |
-| `test_end_to_end.py` | abstar 1.1.0, fastp 1.4.0 | **49 checks, 0 failed** |
+| `test_end_to_end.py` | abstar 1.1.0, fastp 1.4.0 | **52 checks, 0 failed** |
 
 ```bash
 python3 tests/test_logic.py        # the reasoning, no external tools
@@ -168,10 +168,57 @@ scratch copy and watching the new checks go red.
 The first defect is the one worth dwelling on: the measure that exists to catch PCR-duplicate
 bursts was, in the presence of a dead replicate, *promoting* them.
 
+## The real-data probe (2026-12-27)
+
+A slice of a real panning run was pulled from the SRA and put through node 04. Nothing in the
+pipeline had ever seen a read from a sequencer before this.
+
+**The data.** `SRR7726452`, the R1 target sample of [SRP158510](https://academic.oup.com/bioinformatics/article/36/7/2126/5645171),
+fetched over NCBI's `sra-reads-be` endpoint (ENA's `vol1/fastq` paths return 403). That study is
+structurally the closest public match to this pipeline that exists: rounds R1/R2/R3 in a target
+arm, the same three rounds in a `_mock` arm, and A/B replicates — a real control arm and real
+replicates, which are two of the three evidence axes node 06 computes.
+
+**The result: abstar annotated 0 of 2000 reads.** Every row came back `unassigned`, with no
+`v_call`, no `j_call` and no `cdr3_aa`. The reads are 76 nt and end in `GACTACTGGGGTCAAGGC` —
+the FR4 `WGQG` motif — so they cover CDR H3 and FR4 and stop. There is no FR1-FR3 for a V-gene
+assignment. The study amplified the CDR H3 region alone; this pipeline needs the V region.
+
+**Node 04 behaved correctly**, which was worth confirming rather than assuming: it exits 1 with
+`no sequence produced a CDR3. ... Check that the reads are full variable domains and that loci
+match the library` — the right node, and a message naming the actual cause. It does not reach
+node 05.
+
+**But the probe found a real defect anyway.** `summarise` counted `frame.height` as `annotated`.
+abstar returns a row per input sequence whether or not it annotated it, so a *partial* failure
+was reported as a total success: 100 real annotations out of 1000 reads summarised as
+`annotated: 1000, annotation_failed: 0`, with the 900 failures tallied under a null locus. Only
+the separate no-CDR3 guard caught the *complete* failure, and a marginal amplicon fails
+partially, not completely. Fixed; three checks in scenario C pin it, verified to fail against the
+pre-fix code.
+
+### Why no public dataset fits yet
+
+abstar bundles germlines for `human`, `balbc`, `c57bl6`, `human+c57bl6` and `macaque` — and
+nothing else. Most public display data is none of those.
+
+| Dataset | Structure | Why it does not work |
+|---|---|---|
+| [PRJNA1507317](https://pmc.ncbi.nlm.nih.gov/articles/PMC13702184) | R0-R4, five rounds, paired 2x200 nt, ssDNA/dsDNA duplicate of each round | *Gallus gallus* — no chicken germline database |
+| [SRP158510](https://academic.oup.com/bioinformatics/article/36/7/2126/5645171) | R1/R2/R3 target, R1/R2/R3 `_mock` control, A/B replicates | 76 nt reads covering CDR H3 and FR4 only |
+| [PRJEB90877](https://pmc.ncbi.nlm.nih.gov/articles/PMC12885427) | Nanobody panning rounds 1 and 2, paired | Camelid VHH — no camelid germline database; no R0, no control |
+
+What Tier 2 needs is a human, mouse or macaque library amplified across the **full** V region —
+2x250 or 2x300 paired reads that merge to span FR1-FR4 — with an input/R0 sample and ideally a
+mock arm. The structure of SRP158510 with the amplicon of PRJNA1507317 would be ideal. That
+combination was not found in public data.
+
 ## Known gaps
 
-1. **No real campaign has been analysed.** Every number came from synthetic reads whose answer
-   was planted. Tier 2 of the verification plan — re-analysing a published display dataset with
+1. **No real campaign has been analysed end to end.** Every number in the suites came from
+   synthetic reads whose answer was planted. Real reads have now been put through node 04 (see
+   "The real-data probe" above), which refused them for a good reason, but no real campaign has
+   reached node 08. Tier 2 of the verification plan — re-analysing a published display dataset with
    a known outcome — is not done, and no dataset has been chosen.
 2. **No IgBLAST cross-check.** The abstar backend is justified by reasoning and by the planted
    fixtures, not by agreement with the field-standard annotator on real data.

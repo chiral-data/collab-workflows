@@ -194,15 +194,43 @@ def split_failures(frame):
 
 
 def summarise(frame, total_input):
+    """Count what abstar actually annotated, not what it returned.
+
+    abstar returns a row per input sequence whether or not it could annotate it, so
+    `frame.height` is the input count and says nothing about success. Reporting it as
+    `annotated` made a partial failure look total success: 100 real annotations out of 1000
+    reads were summarised as "annotated: 1000, annotation_failed: 0". Only the separate
+    no-CDR3 guard in main() stopped a *complete* failure getting the same treatment, and a
+    library with a marginal amplicon fails partially, not completely. Successes are counted
+    here by `annotation_status`, and the per-locus tally counts successes only, so a failed row
+    no longer appears under a null locus.
+    """
     import polars as pl
 
-    annotated = frame.height
-    productive = int(frame.filter(pl.col("productive").eq(True)).height) if "productive" in frame.columns else 0
-    with_cdr3 = int(frame.filter(pl.col("cdr3_aa").is_not_null() & (pl.col("cdr3_aa") != "")).height)
+    if "annotation_status" in frame.columns:
+        successes = frame.filter(pl.col("annotation_status").eq(SUCCESS_STATUS))
+    else:
+        # An abstar without the column: fall back to "carries a CDR3", and say so, rather than
+        # assuming every returned row annotated.
+        warn(
+            "abstar returned no 'annotation_status' column; counting a sequence as annotated "
+            "when it carries a CDR3. The counts below use that fallback."
+        )
+        successes = frame.filter(pl.col("cdr3_aa").is_not_null() & (pl.col("cdr3_aa") != ""))
+
+    annotated = successes.height
+    productive = (
+        int(successes.filter(pl.col("productive").eq(True)).height)
+        if "productive" in successes.columns
+        else 0
+    )
+    with_cdr3 = int(
+        successes.filter(pl.col("cdr3_aa").is_not_null() & (pl.col("cdr3_aa") != "")).height
+    )
     by_locus = {}
-    if "locus" in frame.columns:
-        grouped = frame.group_by("locus").len().sort("locus")
-        by_locus = {row[0]: int(row[1]) for row in grouped.iter_rows()}
+    if "locus" in successes.columns:
+        grouped = successes.group_by("locus").len().sort("locus")
+        by_locus = {row[0]: int(row[1]) for row in grouped.iter_rows() if row[0] is not None}
     return {
         "input_sequences": total_input,
         "annotated": annotated,

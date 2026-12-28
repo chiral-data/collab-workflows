@@ -4,7 +4,7 @@ Status: **built and run end to end inside the image, with the network off.** The
 (`display-repertoire:2026_12_24`, 574 MB) builds clean, and its germline-provenance assertion
 confirms inside the image what this document claims about licensing: 396 IG V/D/J alleles, all
 OGRDB-sourced. All eight nodes and all three suites run under `--network none` (130 logic
-checks, 23 mutations caught, 49 end-to-end checks, 0 failures, 2026-12-27), on the committed
+checks, 23 mutations caught, 52 end-to-end checks, 0 failures, 2026-12-27), on the committed
 example, a single-end campaign and a campaign with no control arm. The image is registered in
 `apps/applications.json` and CI publishes it on merge; no real campaign has been analysed. The upstream facts in
 [Upstream facts](#upstream-facts-this-design-is-built-on) were read from PyPI, the GitHub API,
@@ -384,6 +384,13 @@ inverted on the first run and reported escapes — the suite found bugs in the s
   it does not validate the record against the AIRR schema. The `airr` package is not currently
   an image dependency.
 - **A real campaign.** Everything verified so far used synthetic reads with a planted answer.
+  Real reads have been through node 04 once, and it refused them correctly: the closest public
+  match (SRP158510) amplifies CDR H3 only, so abstar annotated 0 of 2000 at 76 nt. abstar
+  bundles human, BALB/c, C57BL/6 and macaque germlines and nothing else, which rules out the
+  chicken (PRJNA1507317) and camelid (PRJEB90877) datasets too. Tier 2 needs a human, mouse or
+  macaque library amplified across the full V region with an input sample; see
+  `tests/README.md` for the survey. That probe found a real defect in node 04's summary, which
+  is the argument for doing this sooner rather than later.
 
 **Done since the first draft of this section:** the image builds and every node runs inside it
 with the network disabled, which is what turns the egress claim and the germline licensing

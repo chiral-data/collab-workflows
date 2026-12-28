@@ -270,6 +270,43 @@ def scenario_c():
         "a renamed c_call must not make the licensing guard a silent no-op",
     )
 
+    # A partial annotation failure is what a real library with a marginal amplicon looks like.
+    # abstar returns a row per input sequence either way, so counting rows as "annotated"
+    # reported 100 real annotations out of 1000 reads as "annotated: 1000, failed: 0".
+    # Found by running real panning reads (SRP158510) through the node; see tests/README.md.
+    partial = pl.DataFrame({
+        "sequence_id": [f"s{i}" for i in range(1000)],
+        "annotation_status": ["annotated"] * 100 + ["unassigned"] * 900,
+        "cdr3_aa": ["ARDYW"] * 100 + [None] * 900,
+        "productive": [True] * 100 + [None] * 900,
+        "locus": ["IGH"] * 100 + [None] * 900,
+    })
+    summary = n04.summarise(partial, 1000)
+    check(
+        "C a partial annotation failure is counted honestly",
+        summary["annotated"] == 100 and summary["annotation_failed"] == 900,
+        f"got annotated={summary['annotated']}, failed={summary['annotation_failed']}, "
+        "expected 100 and 900",
+    )
+    check(
+        "C failed rows are not tallied under a null locus",
+        summary["by_locus"] == {"IGH": 100},
+        f"got {summary['by_locus']}",
+    )
+    all_good = pl.DataFrame({
+        "sequence_id": ["a", "b"],
+        "annotation_status": ["annotated", "annotated"],
+        "cdr3_aa": ["ARDYW", "ARGGY"],
+        "productive": [True, True],
+        "locus": ["IGH", "IGH"],
+    })
+    good = n04.summarise(all_good, 2)
+    check(
+        "C a clean run still reports every sequence annotated",
+        good["annotated"] == 2 and good["annotation_failed"] == 0,
+        f"got {good['annotated']} / {good['annotation_failed']}",
+    )
+
 
 def main():
     parser = argparse.ArgumentParser()
