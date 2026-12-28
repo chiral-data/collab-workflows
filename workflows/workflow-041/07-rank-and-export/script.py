@@ -39,6 +39,14 @@ partner chain** — doing so needs a second, locus-restricted annotation pass ov
 of each read, which is deferred. Where node 02 found the linker spanned, the report says the
 pairing is recoverable and that this workflow did not recover it. The pipeline does not invent
 a partner, and it does not claim to have found one.
+
+**In `cdr3` mode no panel rows are exported at all.** The panel is a list of clones to express,
+and nothing in that mode is expressible: a CDR3 segment has no framework, no variable domain and
+no V gene behind it. `panel.csv` is written with its header and no rows, and
+`panel_withheld_reason` says why, in the summary and in the report. The ranked table is
+unaffected and carries every CDR3 with its enrichment, its q value and its `cdr3_anchor` — which
+is the deliverable in that mode: a shortlist of CDR3s to go and find in the library, rather than
+a shortlist of constructs to order.
 """
 import csv
 import json
@@ -68,6 +76,7 @@ PANEL_FIELDS = [
 ]
 
 HEAVY_LOCI = {"IGH"}
+LIGHT_LOCI = {"IGK", "IGL"}
 
 
 def fail(message):
@@ -153,7 +162,19 @@ def rank_key(row, has_control):
 
 
 def chain_for_locus(locus):
-    return "heavy" if (locus or "").upper() in HEAVY_LOCI else "light"
+    """heavy, light, or unknown — never a guess.
+
+    This used to return "light" for anything that was not IGH, which made an empty locus into a
+    light-chain claim. cdr3 mode leaves `locus` empty whenever the campaign declared more than
+    one, because a CDR3 cut out by its FR4 motif does not say which locus it came from, and an
+    unrecognised locus in vdj mode is a reason to say so rather than to pick the other branch.
+    """
+    value = (locus or "").upper()
+    if value in HEAVY_LOCI:
+        return "heavy"
+    if value in LIGHT_LOCI:
+        return "light"
+    return "unknown"
 
 
 def panel_row(row, clonotype, top_rank):
@@ -209,11 +230,13 @@ def main():
     has_control = bool(campaign.get("has_control_arm"))
     specificity_evidence = campaign.get("specificity_evidence", "none")
     library_format = campaign.get("library_format", "vhh")
+    annotation_mode = campaign.get("annotation_mode", "vdj")
 
     ordered = sorted(enrichment_rows, key=lambda r: rank_key(r, has_control))
 
     full_fields = ["rank", "shortlist"] + list(ordered[0].keys()) + [
-        "locus", "chain", "reproducible", "representative_vdj_aa", "n_sequences", "total_count",
+        "locus", "chain", "cdr3_anchor", "reproducible", "representative_vdj_aa",
+        "n_sequences", "total_count",
     ]
     with open("./outputs/ranked_clonotypes.tsv", "w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=full_fields, delimiter="\t", extrasaction="ignore")
@@ -227,6 +250,7 @@ def main():
                     "shortlist": position <= top_n and is_true(row.get("ranked")),
                     "locus": clonotype.get("locus", ""),
                     "chain": chain_for_locus(clonotype.get("locus")),
+                    "cdr3_anchor": clonotype.get("cdr3_anchor", ""),
                     "reproducible": is_reproducible(row),
                     "representative_vdj_aa": clonotype.get("representative_vdj_aa", ""),
                     "n_sequences": clonotype.get("n_sequences", ""),
@@ -243,8 +267,21 @@ def main():
         )
 
     panel_rows = []
-    for position, row in enumerate(shortlist, start=1):
-        panel_rows.append(panel_row(row, clonotypes[row["clonotype_id"]], position))
+    panel_withheld_reason = ""
+    if annotation_mode == "cdr3":
+        # The panel's whole purpose is a shortlist of clones to express, and a CDR3 segment is
+        # not something anyone can express: there is no variable domain, no framework and no
+        # V gene behind it. Emitting rows with empty vh and vl would put this workflow's name on
+        # a panel that workflow-039 cannot build from, so the file is written with its header
+        # and no rows, and the reason is stated here, in panel_summary.json and in the report.
+        panel_withheld_reason = (
+            "annotation_mode=cdr3: a CDR3 segment is not an expressible construct, so no panel "
+            "rows are exported. The ranked table lists every CDR3 with its enrichment."
+        )
+        warn(panel_withheld_reason)
+    else:
+        for position, row in enumerate(shortlist, start=1):
+            panel_rows.append(panel_row(row, clonotypes[row["clonotype_id"]], position))
 
     with open("./outputs/panel.csv", "w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=PANEL_FIELDS, extrasaction="ignore")
@@ -262,7 +299,12 @@ def main():
 
     pairing_recoverable = qc.get("pairing_recoverable", campaign.get("pairing_recoverable", "no"))
     pairing_note = "single-domain library: one chain is the clone"
-    if library_format in ("scfv", "fab"):
+    if annotation_mode == "cdr3":
+        pairing_note = (
+            "annotation_mode=cdr3: there is no chain to pair — a CDR3 segment is not a variable "
+            "domain, whatever the declared library_format"
+        )
+    elif library_format in ("scfv", "fab"):
         pairing_note = (
             "chains are exported as single-chain rows; v1 does not recover a partner chain even "
             f"where node 02 found the linker spanned (pairing_recoverable={pairing_recoverable})"
@@ -270,6 +312,8 @@ def main():
 
     summary = {
         "top_n": top_n,
+        "annotation_mode": annotation_mode,
+        "panel_withheld_reason": panel_withheld_reason,
         "n_clonotypes": len(ordered),
         "n_shortlisted": len(panel_rows),
         "n_below_count_floor": sum(1 for r in ordered if not is_true(r.get("ranked"))),
@@ -278,7 +322,10 @@ def main():
         "library_format": library_format,
         "pairing_recoverable": pairing_recoverable,
         "pairing_note": pairing_note,
-        "panel_schema": "workflow-039 (clone_id,vh,vl + carried-through evidence columns)",
+        "panel_schema": (
+            "" if annotation_mode == "cdr3"
+            else "workflow-039 (clone_id,vh,vl + carried-through evidence columns)"
+        ),
         "chains_exported": sorted({r["chain"] for r in panel_rows}) if panel_rows else [],
     }
     with open("./outputs/panel_summary.json", "w") as handle:

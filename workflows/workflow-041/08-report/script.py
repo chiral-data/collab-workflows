@@ -18,6 +18,9 @@ ranking demonstrates target binding when it does not.
 Charts are drawn only where the data supports them. A campaign with one replicate gets no
 concordance column; a campaign with no control arm gets no contrast column and an explanation
 in its place, rather than a column of blanks that looks like a measurement returning nothing.
+For the same reason a `cdr3`-mode run gets no V-gene and J-gene columns — nothing assigned them
+— and a second banner beside the specificity one, saying that no germline was consulted, how
+many CDR3s carry a germline-defined 5' boundary, and why no panel was exported.
 """
 import csv
 import html
@@ -257,6 +260,7 @@ def main():
     evidence = campaign.get("specificity_evidence", enrichment_summary.get("specificity_evidence", "none"))
     level, evidence_message = EVIDENCE_TEXT.get(evidence, EVIDENCE_TEXT["none"])
     has_control = bool(campaign.get("has_control_arm"))
+    annotation_mode = campaign.get("annotation_mode", "vdj")
 
     shortlist = [r for r in ranked if is_true(r.get("shortlist"))]
     top_ids = [r["clonotype_id"] for r in shortlist[:8]]
@@ -268,7 +272,10 @@ def main():
 
     generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
-    shortlist_headers = ["Rank", "Clonotype", "CDR3 (aa)", "V gene", "J gene", "Round-0 freq", "Final freq", "Enrichment"]
+    if annotation_mode == "cdr3":
+        shortlist_headers = ["Rank", "Clonotype", "CDR3 (aa)", "5' anchor", "Baseline freq", "Final freq", "Enrichment"]
+    else:
+        shortlist_headers = ["Rank", "Clonotype", "CDR3 (aa)", "V gene", "J gene", "Baseline freq", "Final freq", "Enrichment"]
     if has_control:
         shortlist_headers += ["Control q", "Significant"]
     if any(str(r.get("replicate_concordance", "")).strip() for r in ranked):
@@ -280,8 +287,12 @@ def main():
             row.get("rank", ""),
             row.get("clonotype_id", ""),
             row.get("cdr3_aa", ""),
-            row.get("v_gene", ""),
-            row.get("j_gene", ""),
+        ]
+        if annotation_mode == "cdr3":
+            cells.append(row.get("cdr3_anchor", "—"))
+        else:
+            cells += [row.get("v_gene", ""), row.get("j_gene", "")]
+        cells += [
             f"{to_float(row.get('baseline_freq')):.3e}",
             f"{to_float(row.get('final_freq')):.3e}",
             f"{to_float(row.get('enrichment')):.2f}",
@@ -314,6 +325,34 @@ def main():
     )
 
     pairing_note = panel_summary.get("pairing_note", "")
+
+    withheld = panel_summary.get("panel_withheld_reason", "")
+    anchor_counts = clonotype_summary.get("cdr3_anchor_counts", {})
+    if annotation_mode == "cdr3":
+        unanchored = int(anchor_counts.get("frame_start", 0)) + int(anchor_counts.get("mixed", 0))
+        anchor_sentence = (
+            f" {int(anchor_counts.get('cys_trp', 0))} of {sum(int(v) for v in anchor_counts.values())} "
+            f"clonotypes have a cysteine-anchored 5' boundary and are IMGT CDR3s; the other "
+            f"{unanchored} are bounded by the amplification primer and are comparable within "
+            "this campaign only."
+            if anchor_counts else ""
+        )
+        mode_banner = (
+            '<div class="banner warn"><strong>CDR3-only mode.</strong> No germline database was '
+            "consulted, so there is no V gene, no J gene, no productivity call and no variable "
+            "domain in this report. Clonotypes are CDR3 amino acid sequences cut out of the "
+            f"reads by their FR4 motif.{esc(anchor_sentence)} "
+            f"{esc(withheld)}</div>"
+        )
+        germline_caveat = (
+            "No germline was consulted at all, so nothing here is a V or J assignment, and two "
+            "clones sharing a CDR3 but descending from different V genes are reported as one."
+        )
+    else:
+        mode_banner = ""
+        germline_caveat = (
+            "Germline assignment uses OGRDB IG V/D/J alleles only. Constant-region calling is off."
+        )
 
     document = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -350,6 +389,7 @@ def main():
   <strong>Specificity evidence: {esc(evidence)}</strong>
   {esc(evidence_message)}
 </div>
+{mode_banner}
 
 <div class="cards">
   <div class="card"><div class="k">Samples</div><div class="v">{esc(campaign.get('n_samples', len(samples)))}</div></div>
@@ -389,14 +429,15 @@ the selection did not bite, and no enrichment number below should be read as a b
   <li>Enrichment is a ranking signal. Neither it nor the control contrast is a binding assay.</li>
   <li>UMIs are not used, so PCR duplicates inflate counts; a clone amplified efficiently can look enriched.</li>
   <li>{esc(pairing_note)}</li>
-  <li>Germline assignment uses OGRDB IG V/D/J alleles only. Constant-region calling is off.</li>
+  <li>{esc(germline_caveat)}</li>
 </ul>
 
 <footer>
  Clonotype definition: <code>{esc(campaign.get('clonotype_definition', ''))}</code> &middot;
  enrichment basis: <code>{esc(enrichment_summary.get('enrichment_basis', ''))}</code> &middot;
  count floor: <code>{esc(enrichment_summary.get('min_count', ''))}</code> &middot;
- library format: <code>{esc(campaign.get('library_format', ''))}</code>
+ library format: <code>{esc(campaign.get('library_format', ''))}</code> &middot;
+ annotation mode: <code>{esc(annotation_mode)}</code>
 </footer>
 </body></html>
 """
@@ -406,6 +447,9 @@ the selection did not bite, and no enrichment number below should be read as a b
 
     report_summary = {
         "specificity_evidence": evidence,
+        "annotation_mode": annotation_mode,
+        "cdr3_anchor_counts": anchor_counts,
+        "panel_withheld_reason": withheld,
         "n_shortlisted": len(shortlist),
         "n_clonotypes": len(ranked),
         "has_control_arm": has_control,
