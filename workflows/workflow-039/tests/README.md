@@ -1,11 +1,13 @@
 # workflow-039 test suite — plan and merge gate
 
 **Status: Gate A is met in the image, on all seven nodes, and nothing is blocked.** The image
-builds, every node runs inside it through its own `run.sh` with `--network none`, and the most
-recent judged run is **22 cases, 105 pass, 0 FAIL, 0 gap, 39 of 39 passing checks falsified,
-0 `VACUOUS`, 7 of 7 declared nodes exercised**. `fixtures.json` beside this file holds 60
-cases and names 67 checks, of which 39 are implemented in the judge and 40 of 69 expectations
-are enforced; the rest still carry `"status": "open"` and report as gaps.
+builds, every node runs inside it through its own `run.sh` with `--network none`, every baked
+weight is opened as UID 65534 before any case is judged, and the most recent judged run —
+**2026-12-29, in the rebuilt `antibody-triage:2026_11_11` (`a57f51a39e32`)** — is **22 cases,
+105 pass, 0 FAIL, 0 gap, 39 of 39 passing checks falsified, 0 `VACUOUS`, 7 of 7 declared nodes
+exercised**. `fixtures.json` beside this file holds 65 cases and names 72 checks, of which 39
+are implemented in the judge and 45 of 74 expectations are enforced; the rest still carry
+`"status": "open"` and report as gaps.
 
 With `make_models.py` in place, **node 03's arithmetic is now checked against an answer this
 suite computed itself** rather than only against its own internal consistency — the one claim
@@ -124,7 +126,7 @@ The second command decides nothing and the third runs nothing, so the same tree 
 re-judged after an expectation is edited and the difference is attributable — which is the
 only way to tell a changed expectation from a changed result.
 
-### Tier 2 — the image, `--network none`. This is Gate A.
+### Tier 2 — the image, `--network none`, non-root. This is Gate A.
 
 All seven nodes staged and run over real panels and over synthetic models, judged from the
 tree they leave on disk. **This now runs.** The image is built, and
@@ -180,7 +182,7 @@ measured into [`reference/gate-b-controls.md`](reference/gate-b-controls.md).
 Items 1–4 are enforced by the suite and printed at the end of every run. Items 1, 3 and 4
 decide its exit code. A run that was not in the image prints `NOT THE GATE` and why.
 
-**44 corruptions are implemented** in `check_fixtures.py`'s `CORRUPTIONS` table, and the
+**45 corruptions are implemented** in `check_fixtures.py`'s `CORRUPTIONS` table, and the
 most recent run falsified **39 of 39 passing
 checks with nothing `VACUOUS`**. Their order is load-bearing: `falsify()` stops at the
 first corruption that flips a check, so the precise ones come before the blunt ones and
@@ -282,7 +284,7 @@ Four files, and the split is the design:
 | `make_metrics.py` | hand-built panels for nodes 06 and 07 whose correct answer is a literal column of a table, not the output of a sort. **Built; 5 cases** |
 | `make_models.py` | hand-placed Fv structures whose PSH, PPC, PNC, salt bridges, vicinity and SFvCSP it computes itself, from Kyte-Doolittle and Tien tables transcribed from the papers rather than imported from the node. **Built; 6 cases** |
 | `run_fixtures.py` | does the work and decides nothing. Stages a tree per case, runs each node, and writes every exit code, log, staged port and produced artifact into `run.json`. Which generator a case needs, the params it runs under and the argv it passes are the recipe's business. **Built; 22 cases run in the image, none blocked** |
-| `check_fixtures.py` | reads that tree and judges it. Re-runnable over a finished run without paying for the run again. **Built; 39 checks, 44 corruptions, `NOT_IN_THE_TREE` empty** |
+| `check_fixtures.py` | reads that tree and judges it. Re-runnable over a finished run without paying for the run again. **Built; 39 checks, 45 corruptions, `NOT_IN_THE_TREE` empty** |
 
 `run_fixtures.py` is Python and not the `run_fixtures.sh` the plan named, for one reason:
 it reads the ports out of each node's own `job.toml`, and that is the rule below.
@@ -310,6 +312,24 @@ turns out to stage after all fails too, because the case then no longer tests wh
 Every node's exit code, stdout and stderr go into `run.json` beside the tree, which is what
 lets the judge tell *this node produced nothing* from *this node was never reached*. In the
 image each node additionally runs with `--network none`.
+
+**The non-root claim is made by a probe, not by the node runs.** Once per run, before any
+case, `non_root_probe()` starts the image as **UID 65534** with `--network none` and
+**nothing mounted**, and opens every baked weight and database. The result goes into
+`run.json` and is stamped onto every case record, `no_node_reached_the_network` fails a run
+whose probe is missing or failing, and `fail-the-non-root-probe` is one of the corruptions
+the falsification pass applies. The gate needs this because 038's suite was green on an image
+that could not start a single node under Silva (issue #290), and nothing in a run as the
+daemon's default user would have said so.
+
+It is a probe rather than a `--user` flag on each node for a mechanical reason worth keeping
+written down. A node has to **write** its mounted job directory, and which UID can do that is
+a property of the daemon: on a rootless daemon, container root maps to the invoking host user,
+so `--user $(id -u)` maps to a subordinate UID that owns nothing — tried here, and it produced
+`PermissionError: './outputs/ranked_panel.csv'` from node 06 in 21 of 22 cases. Whether a
+baked weight can be **read** by an arbitrary UID is a property of the image alone. Mounting
+nothing separates the two questions, so each is answered by something that can actually answer
+it.
 
 **The probes share no parser with the nodes.** `probe_panel.py` parses the panel CSV and
 FASTA by hand; `probe_model.py` parses `ATOM` records off the fixed columns by hand. No
@@ -489,7 +509,7 @@ Closed in this round, with the fixture that now enforces each:
 | node 07 embedded the payload with `json.dumps`, which does not escape `<`, so a clone id holding `</script>` ended the data block and the rest was parsed as markup | `embed_json`, escaping the markup characters and the two JavaScript line terminators | `unit_the_data_block_cannot_be_closed_from_the_panel` |
 | node 04 averaged over the chains that scored, so a paired clone whose light chain raised kept an `ok` row whose every mean covered the heavy chain alone — and node 06 ranks on that column | `chain_coverage`, a `partial` status naming the chain, and node 06 reading `partial` as a degraded stage | `unit_a_mean_says_which_chains_it_covers` and `unit_a_partial_stage_is_not_a_clean_stage` |
 | node 06 classified none of its inputs, so an absent `developability.csv` and one that scored no clone produced the same table | `classify_input`, a three-state map in `panel_summary.json`, and a `WARNING` naming the pair that decides every threshold | `unit_which_inputs_arrived_is_recorded` |
-| the image baked its caches as root with no chmod and no `HOME`, which is how 038 failed every node under Silva (issue #290) | `chmod` in the RUN that writes each cache, writable directories for the run-time lock files, `HOME=/tmp`, and a build-time check that opens every weight as UID 65534 | the build itself — the final `RUN` fails if anything baked above is root-only |
+| AbLang2's weights extracted `-rwx------ 1000:1000` (the mode stored in its tarball, restored by `tar` running as root), so root could read them and no Silva UID could; the image also set no `HOME`, which is how 038 failed every node (issue #290) | `chmod -R a+rX` over the path asked of the package itself, `/models/{hf,promb,torch}` created `1777` so the declared paths are real, `HOME=/tmp`, and a build-time check that opens every weight as UID 65534 | the build's own final `RUN`, plus `non_root_probe` in every image-tier run and the `fail-the-non-root-probe` corruption |
 | nodes 03 and 07 declared `models/*.pdb`, which Silva matches by basename and stages as nothing | the bare `models` declaration on both sides | `every_declared_input_was_staged`, over every case in the run |
 | node 07's empty-viewer warning could only fire in the harmless case | `classify_models`, four states with four notes | `report_states_which_model_state`, over four runs that differ only in what was staged |
 | node 06 preferred its own liability recount over node 01's figure, silently | a `WARNING` naming the clone and both numbers | `the_recount_disagreement_is_reported` |

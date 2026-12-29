@@ -277,6 +277,18 @@ def run_node(node_dir, node, top_n, in_image, params=None, args=None):
     script.py works and whose run.sh is broken passes on the host and fails on Silva. A
     harness that called script.py inside the container would have the image and still not
     be testing the thing that runs.
+
+    It does NOT pass --user, and that is a decision with a reason. Silva runs containers as
+    the invoking host UID, so the obvious move is to do the same here -- and on a rootless
+    daemon it is wrong. Rootless Docker maps container root to the invoking host user and
+    container UID 1009 to a subordinate UID that owns nothing, so `--user 1009` cannot write
+    the job directory it just mounted: measured here, as `PermissionError: './outputs/
+    ranked_panel.csv'` from node 06 in 21 of 22 cases. The UID that can write the mount is
+    the daemon's default one, and which UID that is depends on how the daemon was started,
+    not on this file.
+
+    So the non-root claim is not made from these runs. `non_root_probe()` makes it instead,
+    with no mount to write to, and the gate reads that. See its docstring.
     """
     if not in_image:
         script = os.path.join(WF, node, "script.py")
@@ -394,6 +406,45 @@ def run_case(name, recipe, models, root, in_image):
     return record
 
 
+def non_root_probe(is_gate):
+    """Open every baked weight as an unprivileged UID, in the image, with nothing mounted.
+
+    This is the run-time half of the claim the Dockerfile's last RUN makes at build time,
+    and it is separate from the node runs for a mechanical reason: a node has to WRITE its
+    mounted job directory, and which UID can do that is a property of how the daemon was
+    started (rootless maps container root to the invoking user), while whether a baked
+    weight can be READ by an arbitrary UID is a property of the image alone. Mounting
+    nothing and writing nothing separates the two, so this answers the question 038 could
+    not answer about its own image (issue #290): AbLang2's weights extracted 0700 and owned
+    by the packager's UID, which root could read and no one else could.
+
+    UID 65534 is nobody: it exists in no passwd file in this image and owns nothing in it.
+    """
+    image = image_for("04-humanness")
+    script = (
+        "import ImmuneBuilder, ablang2, promb, biotite.structure; "
+        "ImmuneBuilder.ABodyBuilder2(); ImmuneBuilder.NanoBodyBuilder2(); "
+        "ablang2.pretrained(model_to_use='ablang2-paired', random_init=False, ncpu=1, "
+        "device='cpu'); promb.init_db('human-oas'); "
+        "print('opened as', __import__('os').getuid())"
+    )
+    if not is_gate:
+        return {"ran": False, "ok": None,
+                "why": "not an image run, so there is no image to open anything in"}
+    result = subprocess.run(
+        ["docker", "run", "--rm", "--network", "none", "--user", "65534:65534",
+         image, "python", "-c", script],
+        capture_output=True, text=True)
+    return {
+        "ran": True, "ok": result.returncode == 0, "uid": "65534:65534", "image": image,
+        "network": "none", "rc": result.returncode,
+        "stdout": result.stdout[-2000:], "stderr": result.stderr[-2000:],
+        "why": ("every baked weight and database opened as UID 65534"
+                if result.returncode == 0 else
+                "a baked weight or database could not be opened by a non-root UID"),
+    }
+
+
 def runner():
     """Whether this run can be the gate, and if not, why not -- in its own words.
 
@@ -461,6 +512,14 @@ def main(argv):
 
     fixtures = json.load(open(os.path.join(HERE, "fixtures.json")))
     is_gate, who, why = runner()
+    # Before any case: if the image cannot be read by a non-root UID, every case below is
+    # about to pass on a daemon whose default user hides that, which is 038's whole story.
+    probe_result = non_root_probe(is_gate)
+    if probe_result["ran"]:
+        print(f"non-root probe: {'PASS' if probe_result['ok'] else 'FAIL'} — "
+              f"{probe_result['why']}")
+        if not probe_result["ok"]:
+            print((probe_result["stderr"] or "").strip()[-600:])
 
     # Which tiers this run can actually drive. An image-tier case is not skipped silently
     # on the host -- it is excluded from the plan AND named below, because a case that
@@ -520,6 +579,10 @@ def main(argv):
         recipe = RECIPES[name]
         for models in recipe.get("models", ["staged"]):
             record = run_case(name, recipe, models, root, is_gate)
+            # Stamped onto every case, not only the run: the judge reads one case at a time
+            # through View(record), and a corruption deep-copies that record. Evidence the
+            # verdict rests on has to be inside what the verdict is taken from.
+            record["non_root_probe"] = probe_result
             records.append(record)
             states = ", ".join(
                 f"{n['node']} rc={n['rc']}"
@@ -534,6 +597,7 @@ def main(argv):
         "runner_reason": why,
         "python": sys.version.split()[0],
         "workflow": os.path.basename(WF),
+        "non_root_probe": probe_result,
         "cases": records,
     }
     with open(os.path.join(root, "run.json"), "w") as handle:

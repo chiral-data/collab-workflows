@@ -17,8 +17,10 @@ Gate A, which this prints at the end
      every passing check is re-run. A check no corruption breaks is VACUOUS and fails the
      gate. A claim that lives in no artifact is listed in NOT_IN_THE_TREE with what does
      falsify it instead.
-  4. The run was in the image, through each node's own run.sh, with --network none. A host
-     run is not Gate A whatever it reports, and says so.
+  4. The run was in the image, through each node's own run.sh, with --network none, as a
+     non-root UID. A host run is not Gate A whatever it reports, and says so. The UID is
+     part of the item because Silva runs containers as the invoking user, and 038 passed a
+     green suite on an image no such user could start a node in (issue #290).
   5. Every node the workflow declares was actually exercised. This item exists because
      without it items 1-4 can all be satisfied by a suite that runs two nodes of seven and
      prints "Gate A: yes" -- which is the §D4 defect at the level of the gate rather than
@@ -796,8 +798,20 @@ def no_node_reached_the_network(view, spec):
     if entrypoints != {"run.sh"}:
         return FAIL, (f"nodes entered through {sorted(entrypoints)} rather than their own "
                       f"run.sh, which is what Silva invokes")
+    # The nodes run as the daemon's default UID, because on a rootless daemon that is the
+    # only UID that can write the mounted job directory. The non-root claim is made by the
+    # probe instead, which mounts nothing: see run_fixtures.non_root_probe. It is read here
+    # because a green image-tier run on a daemon whose default user is root is exactly what
+    # 038 had when it shipped an image no Silva job could start (issue #290).
+    probe = view.record.get("non_root_probe") or {}
+    if not probe.get("ran"):
+        return FAIL, ("the run recorded no non-root probe, so nothing here says the baked "
+                      "weights can be opened by a UID other than the daemon's default")
+    if not probe.get("ok"):
+        return FAIL, (f"the image is not readable by a non-root UID: {probe.get('why')} "
+                      f"(rc={probe.get('rc')})")
     return PASS, (f"all {len(nodes)} node(s) in the image through run.sh with "
-                  f"--network none")
+                  f"--network none; every baked weight opened as UID {probe.get('uid')}")
 
 def the_scan_proposed_for_every_clone_it_was_given(view, spec):
     """Node 05 scanned the clones it was handed, rather than failing all of them quietly.
@@ -1759,6 +1773,16 @@ def x_open_the_network(copy, shadow):
     return f"network opened on {changed}" if changed else None
 
 
+def x_fail_the_non_root_probe(copy, shadow):
+    """The image reported unreadable by a non-root UID, which no run may call a gate."""
+    probe = shadow.get("non_root_probe")
+    if not probe or not probe.get("ok"):
+        return None
+    probe["ok"], probe["rc"] = False, 1
+    probe["why"] = "a baked weight or database could not be opened by a non-root UID"
+    return "non-root probe forced to fail"
+
+
 def x_bypass_run_sh(copy, shadow):
     """Entering the node by script.py, which is not what Silva invokes."""
     changed = [e["node"] for e in shadow["nodes"] if e.get("entrypoint") == "run.sh"]
@@ -2092,6 +2116,7 @@ CORRUPTIONS = [
     ("delete-a-declared-output", x_delete_a_declared_output),
     ("claim-a-host-run", x_claim_a_host_run),
     ("open-the-network", x_open_the_network),
+    ("fail-the-non-root-probe", x_fail_the_non_root_probe),
     ("bypass-run-sh", x_bypass_run_sh),
     ("claim-everything-staged", x_claim_everything_staged),
     ("claim-nothing-staged", x_claim_nothing_staged),

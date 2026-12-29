@@ -17,9 +17,10 @@ tags: [antibody-engineering, developability, antibody-numbering, structure-predi
 
 > **Status: Gate A is met in the image, on all seven nodes. Gate B has not been started.**
 > All seven nodes are written, unit-tested (`python3 -I tests/unit_checks.py`, 141 checks in
-> 18 units), and **now run inside the image** — `antibody-triage:2026_11_11`, 4.59 GB, every
-> weight baked, ANARCI numbering a known VH at build time — each through its own `run.sh`
-> with `--network none`. The most recent judged run is **22 cases, 105 checks, 0 FAIL, 0 gap,
+> 18 units), and **now run inside the image** — `antibody-triage:2026_11_11`
+> (`a57f51a39e32`, rebuilt 2026-12-29), 4.59 GB, every weight baked, ANARCI numbering a known
+> VH at build time, every weight opened as UID 65534 before any case is judged — each through
+> its own `run.sh` with `--network none`. The most recent judged run is **22 cases, 105 checks, 0 FAIL, 0 gap,
 > 39 of 39 passing checks falsified, 7 of 7 nodes exercised, nothing blocked**. Node 03's
 > PSH, PPC, PNC, salt-bridge set, CDR vicinity and SFvCSP now also agree **to 1e-6 with an
 > independent computation** over structures the suite placed atom by atom
@@ -540,7 +541,7 @@ python3 -I workflows/workflow-039/tests/check_fixtures.py  # judge the tree; run
 ```
 
 22 cases, 105 checks, zero failures, zero gaps, and every passing check broken on purpose by
-one of 44 corruptions — 39 of 39 falsified, nothing vacuous. The expected rank order is a
+one of 45 corruptions — 39 of 39 falsified, nothing vacuous. The expected rank order is a
 hand-written
 column of a table in `make_metrics.py`, not the output of a sort, so it cannot be satisfied by
 agreeing with a bug in the node's own sort key; and each tier of the ranking policy is pinned
@@ -581,17 +582,23 @@ about whether any number is the number TAP defines, which is Gate B's job and un
   22 GB database download — see the pipeline doc on
   [the MHC-II hole](antibody_triage_pipeline.md#the-mhc-ii-hole) and on BioPhi's OASis.
 - **Image:** conda base (OpenMM, pdbfixer and ANARCI are conda-first upstream), Python 3.11,
-  Torch CPU wheels. **Built, 2026-11-24: `antibody-triage:2026_11_11`, 4.59 GB.**
+  Torch CPU wheels. **Rebuilt 2026-12-29: `antibody-triage:2026_11_11`, image `a57f51a39e32`,
+  4.59 GB.** The 2026-11-24 build (`59117caca315`) is kept on the test server as
+  `antibody-triage:2026_11_11-prechmod-backup`; see "Runs as a non-root UID" for why it was
+  replaced under the same tag.
 - **Runs as a non-root UID.** Silva runs containers as the invoking host's UID so that
   bind-mounted outputs stay owned by the user, and that UID has no `/etc/passwd` entry, so
-  `HOME` resolves to `/`. Everything baked here is therefore made readable to any UID, the
-  caches huggingface_hub writes at run time are writable, and `HOME`, `XDG_CACHE_HOME` and
-  `TMPDIR` point at `/tmp`. The last `RUN` in the Dockerfile opens every weight and database
-  as UID 65534 and fails the build if any of it is root-only — 038 shipped without that check
-  and could not run under Silva at all (issue #290). **The image must be rebuilt for this:
-  the tag is unchanged, and `antibody-triage:2026_11_11` as built on 2026-11-24 predates the
-  permission layers, so the recorded Gate A run was made in an image a non-root UID could not
-  necessarily have run.**
+  `HOME` resolves to `/`. Everything baked here is readable by any UID, `HOME`,
+  `XDG_CACHE_HOME`, `MPLCONFIGDIR` and `TMPDIR` point at `/tmp`, and `/models/{hf,promb,torch}`
+  exist `1777` so the paths this image declares are real rather than decorative — nothing in
+  the installed `ImmuneBuilder`, `ablang2` or `promb` reads `HF_HOME`, `PROMB_CACHE` or
+  `TORCH_HOME`, so every weight in fact lands in site-packages. The 2026-11-24 image was not
+  usable this way: AbLang2 extracts its weights with `tar` as root, which restores the mode
+  stored in the archive, so `model.pt` sat `-rwx------` owned by UID 1000 — readable by root
+  and by no Silva job. The last `RUN` in the Dockerfile now opens every weight and database as
+  UID 65534 and fails the build if any of it is root-only, and every image-tier test run opens
+  them again as UID 65534 before judging anything. 038 shipped without either check and could
+  not run under Silva at all (issue #290).
 
 ### Resolved versions
 

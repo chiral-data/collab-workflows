@@ -435,15 +435,19 @@ Taken from workflow-037 and -038, which are the current house style:
    remaining bounds are not calibrated for VHH. Nanobody rows are flagged
    `thresholds_not_calibrated` rather than silently compared.
 
-10. **The image has to be rebuilt, and the tag does not say so.** The permission and `HOME`
-    layers that make `antibody-triage:2026_11_11` usable by a non-root UID were added after
-    the image was built on 2026-11-24 and after Gate A ran in it. The tag is deliberately
-    unchanged, following 038's fix for the same defect, so a rebuild replaces the image in
-    place -- which also means a host holding the old layer under that tag has an image that
-    will still fail under Silva, and a `docker pull` or `--no-cache` rebuild is what fixes it.
-    Gate A should be re-run in the rebuilt image before this branch is called done; the
-    build-time non-root check makes the failure loud, but it is a check nobody has yet seen
-    run.
+10. **Rebuilt and re-gated, 2026-12-29.** `antibody-triage:2026_11_11` is now image
+    `a57f51a39e32` (4.59 GB), built on the test server with the permission and `HOME` layers,
+    and Gate A was re-run in it: **105 pass, 0 FAIL, 0 gap over 22 cases, 39 of 39 passing
+    checks falsified, nothing `VACUOUS`, every node exercised** — the first met gate this
+    workflow has had in an image a non-root UID can use. The tag is deliberately unchanged,
+    following 038, so a host still holding the 2026-11-24 layer (`59117caca315`, kept on the
+    server as `antibody-triage:2026_11_11-prechmod-backup`) has an image that will still fail
+    under Silva until it pulls or rebuilds. Two things the rebuild cost, both now fixed and
+    both the same lesson: the first build failed on a chmod against a path that does not
+    exist, and the second failed *after* the non-root check printed `non-root check passed`,
+    because `raise X if code else print(...)` binds as `raise (X if code else print(...))` and
+    a passing check raised `None`. A guard nobody has watched accept is as unproven as a
+    guard nobody has watched refuse (§D5); both branches are now exercised before each build.
 
 11. **Seven `job.toml` files declare no `[resources]` block.** workflow-040 declares
     `gpu = "none"` on every CPU node and 038 declares its GPU requirement the same way. This
@@ -621,9 +625,22 @@ builds, and the case
 01 and lets every later node read whatever the node before it actually produced — real
 ImmuneBuilder models, real biotite SASA, real AbLang2 probabilities — each node entered
 through its own `run.sh` with `--network none`. The judged run is **22 cases, 105 checks, 0
-FAIL, 0 gap, 39 of 39 passing checks falsified by one of 44 corruptions, nothing `VACUOUS`,
-and 7 of 7 declared nodes exercised.** 40 of the 69 expectations in `fixtures.json` are now
-enforced rather than open.
+FAIL, 0 gap, 39 of 39 passing checks falsified by one of 45 corruptions, nothing `VACUOUS`,
+and 7 of 7 declared nodes exercised.** 45 of the 74 expectations in `fixtures.json` are now
+enforced rather than open. Re-run on 2026-12-29 in the rebuilt image, which is the first time
+these figures describe an image a non-root UID can use.
+
+The gate now also carries a **non-root probe**: once per run, before any case, the image is
+started as UID 65534 with nothing mounted and every weight and database is opened. It is
+separate from the node runs for a mechanical reason, and the reason is worth writing down. A
+node has to *write* its mounted job directory, and which UID can do that is a property of the
+daemon rather than of the image: on the rootless daemon these runs use, container root maps to
+the invoking host user, so passing `--user $(id -u)` -- the obvious way to mirror Silva -- maps
+to a subordinate UID that owns nothing and cannot write the mount. That was tried here and
+produced `PermissionError: './outputs/ranked_panel.csv'` from node 06 in 21 of 22 cases.
+Whether a baked weight can be *read* by an arbitrary UID is a property of the image alone, so
+the probe mounts nothing and the nodes keep the daemon's default user. Both facts are
+recorded; neither is inferred.
 
 **And node 03's arithmetic is checked against something other than itself.**
 `tests/make_models.py` places atoms at coordinates it chooses and computes PSH, PPC, PNC, the
@@ -777,16 +794,24 @@ A second review pass took three more, two of them the same shape again and one i
   table. `classify_input` now puts each one in `absent` / `empty` / `present`,
   `panel_summary.json` carries the map, and the pair that decides every threshold is named in
   a `WARNING` when it is missing.
-- **The image baked its caches as root and set no `HOME`.** This is 038's issue #290 verbatim:
-  Silva runs containers as the invoking host's UID, that UID has no `/etc/passwd` entry, so
-  `HOME` resolves to `/`, and huggingface_hub writes its snapshot tree `0600` — which a
-  non-root reader cannot open, so the hub reports the cache corrupted and falls back to a
-  network that `HF_HUB_OFFLINE=1` then refuses, failing the load with a misleading
-  offline-mode error. 039's Dockerfile had neither the chmod nor the `HOME` override. Both are
-  in, and the last `RUN` now opens every weight and database as UID 65534 so the build fails
-  rather than Silva failing at run time. **The image has to be rebuilt for any of this to be
-  true of it**; the tag is unchanged, so the recorded Gate A run was made in an image that
-  predates these layers.
+- **The image could not be read by a non-root UID, and said nothing about where its weights
+  were.** 038's issue #290 with a different mechanism. Silva runs containers as the invoking
+  host's UID, which has no `/etc/passwd` entry, so `HOME` resolves to `/` and anything
+  caching under `$HOME` dies on a read-only root; 039's Dockerfile had no `HOME` override.
+  The weights were worse. The first fix written here chmod-ed `$HF_HOME`, on the assumption
+  that AbLang2 fetches through huggingface_hub — and **the build failed on it**, because
+  `/models/hf` does not exist and never did. Measuring the shipped image instead of reasoning
+  about it: nothing in the installed `ImmuneBuilder`, `ablang2` or `promb` reads `HF_HOME`,
+  `PROMB_CACHE` or `TORCH_HOME`, `/models` was absent altogether, and every weight lives in
+  site-packages. AbLang2's `load_model.py` joins the folder onto its own `__file__`,
+  downloads a tar.gz and extracts it with `tar -zxvf` as root, which restores the owner and
+  mode stored in the archive: `model.pt` (179 MB) and `hparams.json` sat `-rwx------
+  1000:1000`, readable by root through `DAC_OVERRIDE` and by nobody else. Node 05 would have
+  failed on every Silva run. ImmuneBuilder's weights were already `0644` and promb ships its
+  three databases inside the wheel, so neither needed anything — both measured, not assumed.
+  The chmod now asks the package where its weights are, the three `/models` directories are
+  created `1777` so the declared paths are true rather than decorative, and `HOME`,
+  `XDG_CACHE_HOME`, `MPLCONFIGDIR` and `TMPDIR` point at `/tmp`.
 
 A fifth finding was mine rather than the code's, and is recorded in `tests/README.md`
 because a check that fails for the wrong reason is worth little more than one that passes

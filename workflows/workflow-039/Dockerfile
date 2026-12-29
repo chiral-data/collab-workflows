@@ -67,25 +67,38 @@ from ImmuneBuilder import ABodyBuilder2, NanoBodyBuilder2; \
 ABodyBuilder2(); NanoBodyBuilder2(); \
 print('ImmuneBuilder weights ready')"
 
-# huggingface_hub writes its snapshot tree 0600, so a non-root reader cannot open it, the hub
-# reports the cache corrupted and falls back to the network -- which HF_HUB_OFFLINE=1 then
-# refuses, failing the load with a misleading offline-mode error. 038 shipped exactly this
-# (issue #290). huggingface_hub also writes lock files under this tree at RUN TIME, even in
-# offline mode, and their directory moves between versions -- so every directory here is made
-# sticky-writable while the files stay read-only, rather than guessing the lock path.
+# Those three paths are declared for tools that honour them, and as of these pins none does:
+# grepping the installed ImmuneBuilder, ablang2 and promb for TORCH_HOME, HF_HOME and
+# PROMB_CACHE returns nothing at all, and every weight in this image actually lands in
+# site-packages. Torch itself does read TORCH_HOME. They are created and left writable by any
+# UID so that a non-root run which does reach for one can write, rather than failing to mkdir
+# under a read-only "/" -- the same failure 038 hit through $HOME.
+RUN mkdir -p /models/hf /models/promb /models/torch && chmod 1777 /models /models/*
+
+# AbLang2 does not use huggingface_hub, whatever HF_HOME above suggests. Its load_model.py
+# joins "model-weights-<model>" onto its OWN package directory, downloads a tar.gz and
+# extracts it with `tar -zxvf` as root -- and GNU tar as root restores the owner and the mode
+# stored in the archive. Measured in the 2026-11-24 image: model.pt (179 MB) and hparams.json
+# land -rwx------ 1000:1000, so every UID except 1000 and root is refused and AbLang2's own
+# loader fails on open(). Same effect as 038's issue #290, a different cause, and no env var
+# can move it: the path is computed from __file__. Nothing writes here at run time, so the
+# files need to be readable and not writable. The path is asked of the package rather than
+# written out, so a version that renames the folder does not silently stop being chmod-ed.
 RUN python -c "\
 import ablang2; \
 ablang2.pretrained(model_to_use='ablang2-paired', random_init=False, ncpu=1, device='cpu'); \
 print('AbLang2 weights ready')" && \
-    chmod -R a+rX /models/hf && \
-    find /models/hf -type d -exec chmod 1777 {} +
+    chmod -R a+rX "$(python -c 'import ablang2, os; print(os.path.dirname(ablang2.__file__))')"
 
+# promb needs no chmod, and this is measured rather than assumed: its three databases ship
+# inside the wheel at promb/resources (a 14 MB OASis 9-mer table and two UniProt FASTAs), pip
+# installs them 0644 root:root, and init_db('human-oas') creates no file anywhere -- the bake
+# below adds nothing to the image that `find -newer` can see. It is kept because a miss here
+# is a node-04 failure on first run, and because the non-root check at the end opens it.
 RUN python -c "\
 from promb import init_db; \
 init_db('human-oas'); \
-print('promb human-oas database ready')" && \
-    chmod -R a+rX /models/promb && \
-    find /models/promb -type d -exec chmod 1777 {} +
+print('promb human-oas database ready')"
 
 # Smoke-test ANARCI's HMM library at build time rather than discovering it is missing in node 01.
 RUN python -c "\
@@ -108,8 +121,13 @@ ENV HOME=/tmp \
 # passwd file and owns nothing in this image. This is the build-time check 038 did not have,
 # and it is cheap because the weights are already here. The drop to the unprivileged UID is
 # os.fork + os.setuid, so the check needs nothing outside Python -- no setpriv, no su -- and
-# the statement form follows 038's: expressions only, no blocks, so it stays a single RUN.
-RUN mkdir -p /models/torch && chmod 1777 /models/torch && python -c "\
+# the statement form is expressions only, no blocks, so it stays a single RUN. `sys.exit` and
+# not `raise SystemExit`: in a conditional expression, `raise X if code else print(...)` binds
+# as `raise (X if code else print(...))`, so a PASSING check raises None and fails the build
+# with a TypeError. That is how this read on its first real run -- the check did its job, said
+# so, and then killed the build anyway. `sys.exit` is a call, so only the failing branch
+# raises.
+RUN python -c "\
 import os; \
 vh='EVQLVESGGGVVQPGGSLRLSCAASGFTFNSYGMHWVRQAPGKGLEWVAFIRYDGGNKYYADSVKGRFTISRDNSKNTLYLQMKSLRAEDTAVYYCANLKDSRYSGSYYDYWGQGTLVTVS'; \
 pid=os.fork(); \
@@ -122,8 +140,8 @@ pid=os.fork(); \
  print('every weight and database opened as UID 65534', flush=True), \
  os._exit(0)) if pid==0 else None; \
 code=os.waitstatus_to_exitcode(os.waitpid(pid,0)[1]); \
-raise SystemExit(f'this image is not usable by a non-root UID (exit {code}). Something baked \
-above is root-only or writes outside /tmp; chmod it in the RUN that writes it.') if code else \
-print('non-root check passed', flush=True)"
+__import__('sys').exit(f'this image is not usable by a non-root UID (exit {code}). Something \
+baked above is root-only or writes outside /tmp; chmod it in the RUN that writes it.') if code \
+else print('non-root check passed', flush=True)"
 
 WORKDIR /workspace
