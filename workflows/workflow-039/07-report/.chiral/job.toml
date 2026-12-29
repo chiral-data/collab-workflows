@@ -1,0 +1,29 @@
+name = "Report"
+description = "Build a self-contained HTML report: the ranked panel table with per-metric flags, the liability map drawn on each sequence, developability distributions across the panel, the proposed mutants, and a 3D Fv viewer with CDRs and flagged residues highlighted"
+inputs = [
+  "ranked_panel.csv",
+  "panel_summary.json",
+  "developability.json",
+  "humanness.json",
+  "proposals.csv",
+  "scan_manifest.json",
+  # Not models/*.pdb: Silva matches an inputs entry by BASENAME, so a subdirectory glob
+  # matches nothing and this node would start with no models/ directory at all. 038 lost a
+  # whole alignment directory to that exact declaration and the run went green. The bare
+  # directory is its fix, and node 02 declares the same string as its output.
+  "models",
+]
+outputs = [
+  "report.html",
+]
+
+[container]
+image = "antibody-triage:2026_11_11"
+
+[scripts]
+run = "run.sh"
+
+[params.top_n]
+type = "integer"
+default = 10
+hint = "Number of clones shown in the report's detail section and 3D viewer"
